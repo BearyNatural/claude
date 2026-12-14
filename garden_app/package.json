@@ -1,6 +1,6 @@
 {
   "name": "sow-by-season",
-  "version": "1.11.13",
+  "version": "1.11.14",
   "private": true,
   "description": "Sow by Season by BearyNatural — an Australian garden-planning assistant.",
   "main": "index.ts",
@@ -52,9 +52,9 @@
   },
   "devDependencies": {
     "@types/leaflet": "^1.9.23",
-    "@types/node": "^22.20.7",
+    "@types/node": "^22.20.8",
     "@types/react": "~19.2.0",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "~6.0.3"
   },
   "engines": {
