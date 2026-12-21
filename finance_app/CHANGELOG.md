@@ -2,6 +2,15 @@
 
 Releases are on the [GitHub releases page](https://github.com/BearyNatural/claude/releases) (tags `finance_app-v<version>-build<n>`, marked as pre-releases while Geranium is at 0.x).
 
+## 0.9.2 — 21 December 2026
+
+- **Every approved transaction now has a category.** A transaction can't be approved in the Review inbox until you choose one. Transfers between your own accounts go under Transfers, and a split transaction needs a category for each part. *Approve selected* approves the ones that have a category and leaves the rest. Imports with no category always wait in the inbox, even with the other review checks switched off. Adding a transaction by hand needs a category if Geranium can't suggest one.
+- **"Other › Uncategorised" has been removed.** Transactions in it, and any approved transaction without a category, are moved back to the Review inbox marked *Needs a category* (recorded in each transaction's history). Budget lines for it are removed, and rules that only set it are deleted.
+- **Unlinking a transfer** (or undoing an import that held one side of a transfer) sends the other side back to the Review inbox to be given a category, instead of leaving it uncategorised.
+- **Dashboard:** "N transactions need a category" opens the Review inbox showing just those.
+- **Accepting a suggested rule** also fills in matching transactions waiting in the Review inbox (you still approve them).
+- **Search matches part of a word** in the description, payee, notes, category and its group, account and tags — e.g. "groc", "transf", "uncategor".
+
 ## 0.9.1 — 21 December 2026
 
 - **Fixed: category lists out of order after an update.** New built-in categories (such as Licences & ID) could appear mixed in with another group, e.g. Travel between Licences & ID and its subcategories. Category lists now always show each category followed by its own subcategories, and the built-in order is restored when Geranium opens.

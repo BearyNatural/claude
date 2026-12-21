@@ -83,7 +83,7 @@ describe('rules learned before this release', () => {
     const ctx = await testCtx('2026-10-12');
     const acc = saveAccount(ctx, { name: 'Everyday', type: 'transaction' });
     ctx.db.run("INSERT INTO settings(key, value) VALUES('autoLearnRules', 'true') ON CONFLICT(key) DO UPDATE SET value = 'true'");
-    const pays = [['2026-01-29', PAY], ['2026-02-28', PAY_2]].map(([d, desc]) => addManualTransaction(ctx, { accountId: acc, date: d, amountCents: 500000, description: desc }));
+    const pays = [['2026-01-29', PAY], ['2026-02-28', PAY_2]].map(([d, desc]) => addManualTransaction(ctx, { accountId: acc, date: d, amountCents: 500000, description: desc, categoryId: 'income.other' }));
     for (const t of pays) updateTransaction(ctx, t.id, { categoryId: 'income.salary' });
     const learned = ctx.db.get("SELECT pattern, direction FROM rules WHERE source = 'learned'");
     expect(learned).toMatchObject({ pattern: 'BIGRIVER H G', direction: 'in' });
@@ -102,13 +102,13 @@ describe('tax-deductible expense categories', () => {
     const personal = addManualTransaction(ctx, { accountId: acc, date: '2025-09-12', amountCents: -2000, description: 'EXAMPLE STATIONERY CO', categoryId: 'deductions.stationery' });
     updateTransaction(ctx, personal.id, { taxClass: 'none' });
     // A phone bill split into a work share and a private share.
-    const phone = addManualTransaction(ctx, { accountId: acc, date: '2025-10-01', amountCents: -10000, description: 'MOBILE SAMPLE TELCO' });
+    const phone = addManualTransaction(ctx, { accountId: acc, date: '2025-10-01', amountCents: -10000, description: 'MOBILE SAMPLE TELCO', categoryId: 'utilities.mobile' });
     setSplits(ctx, phone.id, [{ categoryId: 'deductions.phone-internet', amountCents: -4000 }, { categoryId: 'utilities.mobile', amountCents: -6000 }]);
     // A category the person added under Tax-deductible expenses.
     const custom = saveCategory(ctx, { name: 'Safety boots', parentId: 'deductions', kind: 'expense', nature: 'variable' });
     addManualTransaction(ctx, { accountId: acc, date: '2025-11-03', amountCents: -15000, description: 'WORKWEAR SAMPLE STORE', categoryId: custom });
     // Marked deductible outside these categories.
-    const marked = addManualTransaction(ctx, { accountId: acc, date: '2025-12-01', amountCents: -3300, description: 'INSTITUTE OF EXAMPLE PROFESSIONALS' });
+    const marked = addManualTransaction(ctx, { accountId: acc, date: '2025-12-01', amountCents: -3300, description: 'INSTITUTE OF EXAMPLE PROFESSIONALS', categoryId: 'shopping.general' });
     updateTransaction(ctx, marked.id, { taxClass: 'deductible' });
 
     const items = deductionItems(ctx, '2025-26');

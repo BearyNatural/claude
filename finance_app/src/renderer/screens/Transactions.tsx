@@ -47,7 +47,7 @@ function SplitEditor({ tx, onDone }: { tx: TransactionDTO; onDone: () => void })
       <p className="small muted">The transaction stays {formatMoney(Math.abs(tx.amountCents))}. Parts must add up to exactly that amount.</p>
       {parts.map((p, i) => (
         <div key={i} className="form-grid" style={{ alignItems: 'end' }}>
-          <CategorySelect value={p.categoryId} onChange={(v) => setParts(parts.map((x, j) => (j === i ? { ...x, categoryId: v } : x)))} />
+          <CategorySelect value={p.categoryId} noneLabel="Choose a category…" onChange={(v) => setParts(parts.map((x, j) => (j === i ? { ...x, categoryId: v } : x)))} />
           <MoneyField label="Amount" cents={p.amountCents} onChange={(c) => setParts(parts.map((x, j) => (j === i ? { ...x, amountCents: c } : x)))} />
           <button className="btn btn-ghost btn-sm" onClick={() => setParts(parts.filter((_, j) => j !== i))} disabled={parts.length <= 2}>Remove</button>
         </div>
@@ -59,7 +59,7 @@ function SplitEditor({ tx, onDone }: { tx: TransactionDTO; onDone: () => void })
       <ErrorText error={save.error} />
       <div className="form-actions">
         {tx.splits.length > 0 && <button className="btn" onClick={() => save.run(true)}>Remove split</button>}
-        <button className="btn btn-primary" disabled={left !== 0 || save.pending} onClick={() => save.run()}>Save split</button>
+        <button className="btn btn-primary" disabled={left !== 0 || parts.some((p) => !p.categoryId) || save.pending} title={parts.some((p) => !p.categoryId) ? 'Choose a category for each part' : undefined} onClick={() => save.run()}>Save split</button>
       </div>
     </div>
   );
@@ -109,7 +109,7 @@ function TransactionDrawer({ id, onClose }: { id: string; onClose: () => void })
             </div>
           ) : (
             <div className="stack">
-              <CategorySelect value={tx.categoryId} onChange={(v) => update({ categoryId: v })} />
+              <CategorySelect value={tx.categoryId} allowNone={tx.status !== 'posted'} noneLabel="Choose a category…" onChange={(v) => update({ categoryId: v })} />
               {tx.categoryExplanation && <span className="muted small">{tx.categoryExplanation}</span>}
               <div className="row">
                 <button className="btn btn-sm" onClick={() => setSplitting(true)}><Icon name="split" size={14} /> Split across categories</button>
@@ -181,7 +181,7 @@ function AddManual({ onClose }: { onClose: () => void }) {
         <SelectField label="Money" value={dir} onChange={setDir} options={[{ value: 'out', label: 'Money out' }, { value: 'in', label: 'Money in' }]} />
         <MoneyField label="Amount" cents={amount} onChange={setAmount} />
         <TextField label="Description" value={desc} onChange={setDesc} />
-        <CategorySelect value={cat} onChange={setCat} />
+        <CategorySelect value={cat} onChange={setCat} noneLabel="Suggest one for me" hint="If Geranium can't suggest one, you'll be asked to choose." />
       </div>
       <ErrorText error={save.error} />
     </Dialog>

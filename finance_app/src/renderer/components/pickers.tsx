@@ -27,7 +27,7 @@ export function CategorySelect({ label = 'Category', value, onChange, allowNone 
   return (
     <Field label={label || 'Category'} hint={hint} htmlFor={id} hideLabel={hideLabel || !label}>
       <select id={id} className="input" value={value ?? ''} onChange={(e) => onChange(e.target.value || null)}>
-        {allowNone && <option value="">{noneLabel}</option>}
+        {allowNone ? <option value="">{noneLabel}</option> : value === null && <option value="" disabled>Choose a category…</option>}
         {groups.map(([k, g]) => (
           <optgroup key={k} label={g}>
             {list.filter((c) => c.kind === k).map((c) => <option key={c.id} value={c.id}>{c.path}</option>)}

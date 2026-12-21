@@ -193,7 +193,6 @@ export const DEFAULT_CATEGORIES: CategorySeed[] = [
   ] },
   e('other', 'Other', 'variable', [
     e('other.cash', 'Cash withdrawals', 'variable'),
-    e('other.uncategorised', 'Uncategorised', 'variable'),
   ]),
 ];
 
@@ -259,6 +258,17 @@ export const INCOME_TYPE_LABEL: Record<IncomeType, string> = {
 
 /** Income types that are not assessable income on their own (e.g. a refund of spending). */
 export const NON_ASSESSABLE_INCOME: IncomeType[] = ['refund'];
+
+/**
+ * Every approved transaction has a category (or is a transfer, or is split into categorised
+ * parts). One without waits in the review inbox with this reason until a category is chosen.
+ */
+export const NEEDS_CATEGORY = 'Needs a category';
+
+/** Built-in categories that were removed, and where any of their subcategories move to. */
+export const RETIRED_CATEGORIES: { id: string; name: string; childrenMoveTo: string }[] = [
+  { id: 'other.uncategorised', name: 'Uncategorised', childrenMoveTo: 'other' },
+];
 
 export const INCOME_CATEGORY_FOR_TYPE: Record<IncomeType, string> = {
   salary: 'income.salary',

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { AppDatabase, Row } from '../db/database';
 import { ISODate, localToday } from '../../domain/dates';
 import { AccountType, BalancePoint, latestBalance, ValueSource } from '../../domain/accounts';
-import { flattenCategories } from '../../domain/categorise/categories';
+import { flattenCategories, NEEDS_CATEGORY, RETIRED_CATEGORIES } from '../../domain/categorise/categories';
 import { defaultRules } from '../../domain/categorise/rules';
 import { AnalysisTx, CategoryInfo, CategoryMap } from '../../domain/analysis';
 import { AccountDTO, AppSettings, CategoryDTO } from '../../shared/types';
@@ -147,10 +147,55 @@ export function seedDefaults(ctx: Ctx): void {
         [r.id, null, r.field, r.matchType, r.pattern, r.direction ?? 'any', r.categoryId ?? null, r.incomeType ?? null, 'default', r.priority, ctx.now()],
       );
     }
+    retireCategories(ctx);
+    sendUncategorisedToInbox(ctx);
     // Built-in rules corrected after release (only where the user hasn't changed them).
     ctx.db.run("UPDATE rules SET match_type = 'starts-with' WHERE source = 'default' AND pattern = 'SERVICES AUSTRALIA' AND match_type = 'contains'");
     ctx.db.run("INSERT OR IGNORE INTO meta(key, value) VALUES('created_at', ?)", [ctx.now()]);
   });
+}
+
+/**
+ * Remove built-in categories that no longer exist. Anything that used one loses that category:
+ * transactions go back to the review inbox to be given a real one, budget lines for it are
+ * removed, and rules that did nothing else are deleted.
+ */
+function retireCategories(ctx: Ctx): void {
+  for (const r of RETIRED_CATEGORIES) {
+    if (!ctx.db.get('SELECT id FROM categories WHERE id = ?', [r.id])) continue;
+    const why = `The "${r.name}" category was removed`;
+    for (const t of ctx.db.all('SELECT id FROM transactions WHERE category_id = ?', [r.id])) recordChange(ctx, 'transaction', String(t.id), 'categoryId', r.name, null, why);
+    ctx.db.run('UPDATE transactions SET category_id = NULL, category_source = NULL, rule_id = NULL, category_explanation = ? WHERE category_id = ?', [`${why} — please choose a category`, r.id]);
+    ctx.db.run('UPDATE transaction_splits SET category_id = NULL WHERE category_id = ?', [r.id]);
+    const rules = ctx.db.all('SELECT id FROM rules WHERE category_id = ?', [r.id]).map((x) => String(x.id));
+    ctx.db.run('UPDATE rules SET category_id = NULL WHERE category_id = ?', [r.id]);
+    for (const id of rules) {
+      ctx.db.run("DELETE FROM rules WHERE id = ? AND income_type IS NULL AND tax_class IS NULL AND business_use IS NULL AND payee IS NULL AND (tags IS NULL OR tags IN ('', '[]'))", [id]);
+    }
+    ctx.db.run('UPDATE recurring SET category_id = NULL WHERE category_id = ?', [r.id]);
+    ctx.db.run('UPDATE bills SET category_id = NULL WHERE category_id = ?', [r.id]);
+    ctx.db.run('UPDATE sinking_funds SET category_id = NULL WHERE category_id = ?', [r.id]);
+    ctx.db.run('DELETE FROM budget_lines WHERE category_id = ?', [r.id]);
+    ctx.db.run('UPDATE categories SET parent_id = ? WHERE parent_id = ?', [r.childrenMoveTo, r.id]);
+    ctx.db.run('DELETE FROM categories WHERE id = ?', [r.id]);
+  }
+}
+
+/** SQL for approved transactions with no category (not transfers, not split into parts). */
+export const UNCATEGORISED_POSTED = "status = 'posted' AND category_id IS NULL AND is_transfer = 0 AND id NOT IN (SELECT transaction_id FROM transaction_splits)";
+
+/** Move a transaction back to the review inbox because it has no category. */
+export function returnToInbox(ctx: Ctx, txId: string, why: string): void {
+  recordChange(ctx, 'transaction', txId, 'status', 'posted', 'staged', why);
+  ctx.db.run("UPDATE transactions SET status = 'staged', review_reasons = ?, confidence = 'low', updated_at = ? WHERE id = ? AND status = 'posted'", [JSON.stringify([NEEDS_CATEGORY]), ctx.now(), txId]);
+}
+
+/** Every approved transaction needs a category: any without one go back to the review inbox. */
+export function sendUncategorisedToInbox(ctx: Ctx): number {
+  const ids = ctx.db.all(`SELECT id FROM transactions WHERE ${UNCATEGORISED_POSTED}`).map((r) => String(r.id));
+  for (const id of ids) returnToInbox(ctx, id, 'Moved to the review inbox: every approved transaction needs a category');
+  if (ids.length) ctx.changed('transactions');
+  return ids.length;
 }
 
 /* ------------------------------ history ------------------------------ */

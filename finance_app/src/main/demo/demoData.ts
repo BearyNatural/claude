@@ -1,4 +1,4 @@
-import { Ctx, saveAccount, addBalance, saveCategory, updateSettings } from '../services/core';
+import { Ctx, saveAccount, addBalance, saveCategory, updateSettings, sendUncategorisedToInbox } from '../services/core';
 import { createRule, makeCategoriser, setTags, linkTransfer } from '../services/transactions';
 import { confirmRecurring, recurringList } from '../services/insights';
 import { saveBill, saveBudget, proposeLines, saveSinkingFund } from '../services/budgeting';
@@ -91,8 +91,14 @@ export function seedDemo(ctx: Ctx): void {
       if (day === 20 && m % 2 === 0) add({ account: everyday, date: d, amount: between(180000, 260000), desc: 'NORTHWIND CONSULTING INV ' + (1000 + y % 100 * 10 + m) });
       // Groceries at the weekend.
       if (wd === 6) add({ account: everyday, date: d, amount: -between(14500, 26500), desc: `${pick(['WOOLWORTHS', 'COLES', 'ALDI STORES'])} ${between(1000, 9999)} NORTH LAKES` });
-      if (wd === 3 && rand() < 0.5 && d <= cardStops) add({ account: card, date: d, amount: -between(2200, 6800), desc: 'CORNER BUTCHER MANGO HILL' });
-      if (wd === 2 && d <= cardStops) add({ account: card, date: d, amount: -between(450, 1450), desc: `SQ *${pick(['BEAN THERE CAFE', 'LOCAL CAFE', 'THE DAILY GRIND'])} BRISBANE` });
+      // No built-in rule knows these two, so they carry the household's own categories (every
+      // approved transaction has one); the butcher's last two are the "corrections" further down.
+      if (wd === 3 && rand() < 0.5 && d <= cardStops) add({ account: card, date: d, amount: -between(2200, 6800), desc: 'CORNER BUTCHER MANGO HILL', category: 'food.groceries' });
+      if (wd === 2 && d <= cardStops) {
+        const amount = -between(450, 1450);
+        const desc = `SQ *${pick(['BEAN THERE CAFE', 'LOCAL CAFE', 'THE DAILY GRIND'])} BRISBANE`;
+        add({ account: card, date: d, amount, desc, category: desc.includes('DAILY GRIND') ? 'food.restaurants' : undefined });
+      }
       if (wd === 5 && rand() < 0.7) add({ account: everyday, date: d, amount: -between(2400, 6200), desc: pick(['UBER *EATS HELP.UBER.COM', 'DOMINOS PIZZA 1234', 'MENULOG PTY LTD']) });
       if (diffDays('2024-07-02', d) % 14 === 0) add({ account: everyday, date: d, amount: -between(6800, 9600), desc: `${pick(['BP', 'AMPOL', '7-ELEVEN'])} ${between(100, 999)} NORTH LAKES` });
       if (diffDays('2024-07-05', d) % 14 === 0) add({ account: everyday, date: d, amount: -3290, desc: 'ANYTIME FITNESS NORTH LAKES' });
@@ -246,6 +252,9 @@ export function seedDemo(ctx: Ctx): void {
       ctx.db.run("UPDATE transactions SET category_id = 'food.groceries', category_source = 'user', category_explanation = 'Categorised by you' WHERE id = ?", [String(t.id)]);
       ctx.db.run("INSERT INTO change_history(id, entity, entity_id, field, old_value, new_value, reason, created_at) VALUES(?, 'transaction', ?, 'categoryId', 'Uncategorised', 'Groceries', 'Changed by you', ?)", [ctx.id(), String(t.id), ctx.now()]);
     }
+
+    // Anything the demo categoriser could not place waits in the review inbox, as a real import would.
+    sendUncategorisedToInbox(ctx);
 
     // Loans, mortgage and other balances.
     saveLoan(ctx, { accountId: mortgageAcc, name: 'Home loan', kind: 'mortgage', balanceCents: 45230000, ratePercent: 5.89, repaymentCents: 290000, frequency: 'monthly', remainingTermMonths: 312, offsetAccountId: offset, extraRepaymentCents: 0, asOf: '2026-09-18', rateChanges: [], notes: 'Variable rate (demo)' });

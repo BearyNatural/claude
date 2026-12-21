@@ -110,7 +110,7 @@ export function parseSearch(query: string, today: ISODate, categoryNames: string
   take(/\bdeductible\b|\btax[- ]deductible\b/i, () => { f.deductible = true; chips.push('Marked as tax deductible'); });
   take(/\bbusiness\b/i, () => { f.business = true; chips.push('Business or mixed use'); });
   take(/\bone[- ]offs?\b/i, () => { f.oneOff = true; chips.push('One-off transactions'); });
-  take(/\buncategori[sz]ed\b/i, () => { f.uncategorised = true; chips.push('Uncategorised'); });
+  take(/\buncategori[sz]ed\b|\bno category\b/i, () => { f.uncategorised = true; chips.push('Uncategorised'); });
   const incomeLabels: string[] = [];
   for (const [re, types] of INCOME_WORDS) {
     const m = q.match(re);
@@ -192,9 +192,13 @@ export function matchesSearch(t: SearchableTx, f: SearchFilter): boolean {
   if (f.deductible && !(t.taxClass === 'deductible' || (!t.taxClass && t.amountCents < 0 && (isDeductionCategory(t.categoryId) || (t.categoryPath ?? []).includes('Tax-deductible expenses'))))) return false;
   if (f.business && !(t.businessUse === 'business' || t.businessUse === 'mixed')) return false;
   if (f.oneOff && !t.isOneOff) return false;
-  if (f.uncategorised && t.categoryId) return false;
+  const noCategory = !t.categoryId && !(t.categoryPath ?? []).length;
+  if (f.uncategorised && !noCategory) return false;
   if (f.text.length) {
-    const hay = `${t.description} ${t.payee ?? ''} ${t.notes ?? ''} ${t.categoryName ?? ''}`.toLowerCase();
+    // Words match anywhere, including part of a word ("groc", "uncategor", "joi"), in the
+    // description, payee, notes, category (and its group), account and tags.
+    const hay = [t.description, t.payee, t.notes, t.categoryName, ...(t.categoryPath ?? []), t.accountName, ...t.tags, noCategory ? 'uncategorised uncategorized no category' : '']
+      .filter(Boolean).join(' ').toLowerCase();
     if (!f.text.every((w) => hay.includes(w.toLowerCase()))) return false;
   }
   return true;

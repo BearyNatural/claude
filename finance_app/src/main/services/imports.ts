@@ -1,4 +1,5 @@
-import { Ctx, UserError, addBalance, getSettings, json, str, recordChange, bool, listCategories } from './core';
+import { Ctx, UserError, addBalance, getSettings, json, str, recordChange, bool, listCategories, returnToInbox } from './core';
+import { NEEDS_CATEGORY } from '../../domain/categorise/categories';
 import { makeCategoriser, toDTOs } from './transactions';
 import { sha256 } from '../crypto/crypto';
 import { extractPdfText } from '../import/pdfExtract';
@@ -454,6 +455,8 @@ export function commitImport(ctx: Ctx, input: CommitInput): CommitResult {
       const categoryId = userCat ? d!.categoryId ?? null : p.suggestedCategoryId;
       // A category chosen on the review screen resolves the "no confident category" reason.
       const finalReasons = userCat && categoryId ? reasons.filter((r) => !/category/i.test(r)) : reasons;
+      // Nothing is approved without a category.
+      if (!categoryId && !finalReasons.some((r) => /categor/i.test(r))) finalReasons.push(NEEDS_CATEGORY);
       const status = finalReasons.length ? 'staged' : 'posted';
       const cat = categoriser.suggest({ description: t.description, amountCents: t.amountCents, accountId: input.accountId, sourceColumn: t.sourceColumn });
       const id = ctx.id();
@@ -581,7 +584,12 @@ export function undoImport(ctx: Ctx, importId: string): { removed: number } {
     const ids = ctx.db.all('SELECT id, transfer_id FROM transactions WHERE import_id = ?', [importId]);
     for (const t of ids) {
       if (t.transfer_id) {
-        ctx.db.run("UPDATE transactions SET is_transfer = 0, transfer_id = NULL, category_id = NULL, category_source = NULL WHERE transfer_id = ? AND import_id IS NOT ?", [t.transfer_id, importId]);
+        // The other side of the transfer (in another import) loses its category, so it goes
+        // back to the review inbox.
+        for (const other of ctx.db.all('SELECT id FROM transactions WHERE transfer_id = ? AND import_id IS NOT ?', [t.transfer_id, importId])) {
+          returnToInbox(ctx, String(other.id), `The other side of this transfer was removed when an import was undone — choose a category`);
+        }
+        ctx.db.run("UPDATE transactions SET is_transfer = 0, transfer_id = NULL, category_id = NULL, category_source = NULL, category_explanation = 'Transfer link removed — please choose a category' WHERE transfer_id = ? AND import_id IS NOT ?", [t.transfer_id, importId]);
         ctx.db.run('DELETE FROM transfers WHERE id = ?', [t.transfer_id]);
       }
     }
@@ -619,25 +627,40 @@ export function inbox(ctx: Ctx): { rows: TransactionDTO[]; count: number; byReas
   return { rows, count: rows.length, byReason };
 }
 
-export function approveStaged(ctx: Ctx, ids: string[], categoryId?: string | null): { approved: number } {
+/**
+ * Approve staged transactions. Every approved transaction needs a category (or is a transfer, or
+ * is split into categorised parts); any without one stay in the inbox and are counted in
+ * needsCategory.
+ */
+export function approveStaged(ctx: Ctx, ids: string[], categoryId?: string | null): { approved: number; needsCategory: number } {
+  let approved = 0;
+  let needsCategory = 0;
   ctx.db.tx(() => {
     for (const id of ids) {
-      const cur = ctx.db.get("SELECT review_reasons, category_id FROM transactions WHERE id = ? AND status = 'staged'", [id]);
+      const cur = ctx.db.get("SELECT review_reasons, category_id, is_transfer FROM transactions WHERE id = ? AND status = 'staged'", [id]);
       if (!cur) continue;
+      const finalCategory = categoryId !== undefined ? categoryId : str(cur.category_id);
+      const split = (ctx.db.scalar<number>('SELECT COUNT(*) FROM transaction_splits WHERE transaction_id = ?', [id]) ?? 0) > 0;
+      const splitMissing = split && (ctx.db.scalar<number>('SELECT COUNT(*) FROM transaction_splits WHERE transaction_id = ? AND category_id IS NULL', [id]) ?? 0) > 0;
+      if ((!finalCategory && !bool(cur.is_transfer) && !split) || splitMissing) {
+        needsCategory++;
+        continue;
+      }
       if (categoryId !== undefined && categoryId !== cur.category_id) {
         recordChange(ctx, 'transaction', id, 'categoryId', ctx.db.scalar('SELECT name FROM categories WHERE id = ?', [str(cur.category_id)]), ctx.db.scalar('SELECT name FROM categories WHERE id = ?', [categoryId]), 'Chosen in the review inbox');
         ctx.db.run("UPDATE transactions SET category_id = ?, category_source = 'user', category_explanation = 'Categorised by you' WHERE id = ?", [categoryId, id]);
       }
       recordChange(ctx, 'transaction', id, 'status', 'staged', 'posted', `Approved in the review inbox (was: ${json<string[]>(cur.review_reasons, []).join('; ')})`);
       ctx.db.run("UPDATE transactions SET status = 'posted', updated_at = ? WHERE id = ?", [ctx.now(), id]);
+      approved++;
     }
   });
   ctx.changed('transactions');
-  return { approved: ids.length };
+  return { approved, needsCategory };
 }
 
 /** Approve everything in the inbox whose only question was about the category, where a category is now set. */
-export function approveObvious(ctx: Ctx): { approved: number } {
+export function approveObvious(ctx: Ctx): { approved: number; needsCategory: number } {
   const ids = ctx.db.all("SELECT id, review_reasons, category_id, confidence FROM transactions WHERE status = 'staged'")
     .filter((r) => r.category_id && r.confidence === 'high' && json<string[]>(r.review_reasons, []).every((x) => /category|categories|PDF statement — please confirm/i.test(x)))
     .map((r) => String(r.id));

@@ -3,32 +3,47 @@ import { api, useApi } from '../lib/api';
 import { useApp } from '../lib/app';
 import { Badge, Callout, Card, DataTable, DateText, Empty, Loading, Money, Page, useConfirm } from '../components/ui';
 import { CategorySelect } from '../components/pickers';
+import type { TransactionDTO } from '../../shared/types';
 
 export function Inbox() {
-  const { toast, navigate } = useApp();
+  const { toast, navigate, params } = useApp();
   const q = useApi('inbox.list', undefined, []);
   const transfers = useApi('transfers.suggestions', undefined, []);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [cats, setCats] = useState<Record<string, string | null>>({});
-  const [reason, setReason] = useState<string | null>(null);
+  const [reason, setReason] = useState<string | null>(params.reason ?? null);
   const confirm = useConfirm();
   if (!q.data) return <Loading />;
   const rows = q.data.rows.filter((r) => !reason || r.reviewReasons.some((x) => x.startsWith(reason)));
   const stagedIds = new Set(q.data.rows.map((r) => r.id));
   const relevantTransfers = (transfers.data ?? []).filter((t) => stagedIds.has(t.outId) || stagedIds.has(t.inId));
+  const categoryOf = (r: TransactionDTO) => (cats[r.id] !== undefined ? cats[r.id] : r.categoryId);
+  // Every approved transaction needs a category (transfers and split transactions already have one).
+  const ready = (r: TransactionDTO) => !!categoryOf(r) || r.isTransfer || r.splits.length > 0;
+  const byId = new Map(q.data.rows.map((r) => [r.id, r]));
   const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const approve = async (ids: string[]) => {
+    let approved = 0;
+    let needsCategory = 0;
     for (const id of ids) {
-      if (cats[id] !== undefined) await api('inbox.approve', { ids: [id], categoryId: cats[id] });
+      if (cats[id] !== undefined) {
+        const r = await api('inbox.approve', { ids: [id], categoryId: cats[id] });
+        approved += r.approved; needsCategory += r.needsCategory;
+      }
     }
     const rest = ids.filter((id) => cats[id] === undefined);
-    if (rest.length) await api('inbox.approve', { ids: rest });
-    setSelected(new Set());
-    toast(`${ids.length} transaction${ids.length === 1 ? '' : 's'} approved.`, 'success');
+    if (rest.length) {
+      const r = await api('inbox.approve', { ids: rest });
+      approved += r.approved; needsCategory += r.needsCategory;
+    }
+    setSelected(new Set(ids.filter((id) => byId.has(id) && !ready(byId.get(id)!))));
+    const left = needsCategory ? ` ${needsCategory} still need${needsCategory === 1 ? 's' : ''} a category, so ${needsCategory === 1 ? 'it was' : 'they were'} left here.` : '';
+    toast(`${approved} transaction${approved === 1 ? '' : 's'} approved.${left}`, needsCategory ? 'info' : 'success');
   };
   return (
     <Page title="Review inbox" intro="Imported transactions wait here when something is uncertain. They are not included in budgets, reports or forecasts until you approve them."
       actions={q.data.count > 0 ? <button className="btn" onClick={async () => { const r = await api('inbox.approveObvious'); toast(r.approved ? `${r.approved} straightforward transaction(s) approved.` : 'Nothing straightforward to approve — each remaining item needs a decision.', 'info'); }}>Approve the straightforward ones</button> : undefined}>
+      <p className="muted small">Every transaction needs a category before it can be approved. A transfer between your own accounts goes under Transfers.</p>
       {q.data.count === 0 ? (
         <Card><Empty title="Nothing to review" action={<button className="btn" onClick={() => navigate('import')}>Import a file</button>}>New imports that need a decision will appear here.</Empty></Card>
       ) : (
@@ -66,10 +81,10 @@ export function Inbox() {
               { key: 'd', header: 'Date', render: (r) => <DateText date={r.date} /> },
               { key: 'desc', header: 'Transaction', render: (r) => <span>{r.cleanDescription}<div className="muted small">{r.accountName}</div>{r.reviewReasons.map((x) => <div key={x} style={{ marginTop: 4 }}><Badge kind={x.startsWith('Possible duplicate') ? 'warn' : 'info'} className="badge-wrap">{x}</Badge></div>)}</span> },
               { key: 'a', header: 'Amount', num: true, render: (r) => <Money cents={r.amountCents} signed /> },
-              { key: 'c', header: 'Category', render: (r) => <div style={{ minWidth: 200 }}><CategorySelect hideLabel value={cats[r.id] !== undefined ? cats[r.id] : r.categoryId} onChange={(v) => setCats({ ...cats, [r.id]: v })} /></div> },
+              { key: 'c', header: 'Category', render: (r) => <div style={{ minWidth: 200 }}><CategorySelect hideLabel noneLabel="Choose a category…" value={categoryOf(r)} onChange={(v) => setCats({ ...cats, [r.id]: v })} /></div> },
               { key: 'x', header: '', render: (r) => (
                 <span className="row">
-                  <button className="btn btn-sm btn-primary" onClick={() => approve([r.id])}>Approve</button>
+                  <button className="btn btn-sm btn-primary" disabled={!ready(r)} title={ready(r) ? undefined : 'Choose a category first'} onClick={() => approve([r.id])}>Approve</button>
                   <button className="btn btn-sm" onClick={async () => { await api('inbox.reject', { ids: [r.id] }); }}>Reject</button>
                 </span>) },
             ]} />

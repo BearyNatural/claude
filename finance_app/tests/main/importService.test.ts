@@ -77,7 +77,7 @@ describe('import pipeline', () => {
     const obvious = approveObvious(ctx);
     expect(obvious.approved).toBeGreaterThan(0);
     const left = inbox(ctx).rows;
-    approveStaged(ctx, left.slice(0, 1).map((x) => x.id), 'other.uncategorised');
+    approveStaged(ctx, left.slice(0, 1).map((x) => x.id), 'shopping.general');
     rejectStaged(ctx, left.slice(1).map((x) => x.id));
     expect(inbox(ctx).count).toBe(0);
   });
@@ -124,17 +124,23 @@ describe('transactions', () => {
     const s = await openImport(ctx, 'c.csv', enc(csv));
     const p = previewImport(ctx, s.sessionId, 0, acc);
     commitImport(ctx, { sessionId: s.sessionId, statementIndex: 0, accountId: acc, rows: p.rows.map((x) => ({ index: x.index, include: true })) });
-    approveStaged(ctx, inbox(ctx).rows.map((t) => t.id));
-    const all = listTransactions(ctx, { status: 'posted', sort: 'date-asc' }).rows;
+    // Nothing is approved without a category.
+    expect(approveStaged(ctx, inbox(ctx).rows.map((t) => t.id))).toEqual({ approved: 0, needsCategory: 3 });
+    expect(inbox(ctx).byReason).toEqual({ 'No confident category': 3 });
+    // Approve the first two with a category; the third waits in the inbox.
+    const staged = [...inbox(ctx).rows].sort((a, b) => a.date.localeCompare(b.date));
+    approveStaged(ctx, staged.slice(0, 2).map((t) => t.id), 'shopping.general');
+    const all = [...listTransactions(ctx, { status: 'posted', sort: 'date-asc' }).rows, staged[2]];
     const first = updateTransaction(ctx, all[0].id, { categoryId: 'food.groceries' });
     expect(first.ruleSuggestion).toBeNull();
     const second = updateTransaction(ctx, all[1].id, { categoryId: 'food.groceries' });
     expect(second.ruleSuggestion).toMatchObject({ pattern: 'CORNER STORE', categoryId: 'food.groceries', direction: 'out' });
     expect(ruleSuggestions(ctx)[0].message).toBe('Always categorise payments to "CORNER STORE" as Groceries?');
     expect(listRules(ctx).some((r) => r.source === 'learned')).toBe(false);
+    // Accepting the rule fills in the one still waiting in the inbox (it is still approved by hand).
     const accepted = acceptRuleSuggestion(ctx, 'CORNER STORE', 'food.groceries', true, 'out');
     expect(accepted.updated).toBe(1);
-    expect(getTransaction(ctx, all[2].id).categoryName).toBe('Groceries');
+    expect(getTransaction(ctx, all[2].id)).toMatchObject({ categoryName: 'Groceries', status: 'staged' });
     const h = transactionHistory(ctx, all[0].id).find((x) => x.field === 'categoryId' && x.reason === 'Changed by you');
     expect(h).toMatchObject({ newValue: 'Groceries' });
     // A later "apply rules" run never overrides a category chosen by hand.

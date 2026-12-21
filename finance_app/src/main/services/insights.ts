@@ -1,4 +1,4 @@
-import { Ctx, UserError, analysisTransactions, balancePoints, bool, categoryMap, getSettings, listAccounts, num, str, recordChange } from './core';
+import { Ctx, UserError, analysisTransactions, balancePoints, bool, categoryMap, getSettings, listAccounts, num, str, recordChange, UNCATEGORISED_POSTED } from './core';
 import { inbox } from './imports';
 import { ruleSuggestions, transferSuggestions } from './transactions';
 import { ISODate, addDays, addMonths, diffDays, formatDate, startOfMonth, endOfMonth, eachMonthStart, formatMonth } from '../../domain/dates';
@@ -253,7 +253,8 @@ export function dataWarnings(ctx: Ctx) {
     statementRanges: ctx.db.all('SELECT period_start, period_end FROM imports WHERE account_id = ? AND period_start IS NOT NULL', [a.id]).map((r) => ({ start: String(r.period_start), end: String(r.period_end) })),
   }));
   const warnings = missingDataWarnings(cov, ctx.today());
-  const uncategorised = ctx.db.scalar<number>("SELECT COUNT(*) FROM transactions WHERE status = 'posted' AND category_id IS NULL AND is_transfer = 0 AND id NOT IN (SELECT transaction_id FROM transaction_splits)") ?? 0;
+  // Approved transactions always have a category now, so this only appears if something slipped through.
+  const uncategorised = ctx.db.scalar<number>(`SELECT COUNT(*) FROM transactions WHERE ${UNCATEGORISED_POSTED}`) ?? 0;
   if (uncategorised) warnings.push({ accountId: null, severity: 'info', message: `${uncategorised} transaction${uncategorised === 1 ? ' has' : 's have'} no category, so category totals are incomplete.` });
   for (const a of listAccounts(ctx).filter((x) => x.status === 'active' && x.balance?.stale)) {
     warnings.push({ accountId: a.id, severity: 'info', message: `The latest known balance for ${a.name} is from ${formatDate(a.balance!.date)} — it is not a live balance.` });
@@ -310,8 +311,10 @@ export function dashboard(ctx: Ctx, kindOverride?: PeriodKind) {
   });
   const spend = categoryTotals(txs, current, cats, { level: 'top' }).slice(0, 8);
   const accounts = listAccounts(ctx).filter((a) => a.status === 'active');
+  const box = inbox(ctx);
   const counts = {
-    inbox: inbox(ctx).count,
+    inbox: box.count,
+    needsCategory: box.rows.filter((r) => !r.categoryId && !r.isTransfer && !r.splits.length).length,
     ruleSuggestions: ruleSuggestions(ctx).length,
     transferSuggestions: transferSuggestions(ctx).length,
     recurringSuggestions: recurringList(ctx).suggested.length,

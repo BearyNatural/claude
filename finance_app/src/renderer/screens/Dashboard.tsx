@@ -123,6 +123,7 @@ export function Dashboard() {
       <Card key="warnings" title="Things to check">
         <div className="stack">
           {data.counts.inbox > 0 && <Callout kind="warn"><button className="btn btn-sm" onClick={() => navigate('inbox')}>Review {data.counts.inbox} imported transaction{data.counts.inbox === 1 ? '' : 's'}</button> They are not included in your figures until approved.</Callout>}
+          {data.counts.needsCategory > 0 && <Callout kind="warn"><button className="btn btn-sm" onClick={() => navigate('inbox', { reason: 'Needs a category' })}>{data.counts.needsCategory} transaction{data.counts.needsCategory === 1 ? ' needs' : 's need'} a category</button> before {data.counts.needsCategory === 1 ? 'it' : 'they'} can be approved.</Callout>}
           {data.counts.ruleSuggestions > 0 && <Callout><button className="btn btn-sm" onClick={() => navigate('categories')}>{data.counts.ruleSuggestions} rule suggestion{data.counts.ruleSuggestions === 1 ? '' : 's'}</button> based on your corrections.</Callout>}
           {data.counts.transferSuggestions > 0 && <Callout><button className="btn btn-sm" onClick={() => navigate('categories', { tab: 'transfers' })}>{data.counts.transferSuggestions} possible transfer{data.counts.transferSuggestions === 1 ? '' : 's'}</button> between your accounts to confirm.</Callout>}
           {data.warnings.map((w, i) => <Callout key={i} kind={w.severity === 'warning' ? 'warn' : 'neutral'}>{w.message}</Callout>)}

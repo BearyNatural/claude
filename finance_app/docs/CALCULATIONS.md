@@ -12,7 +12,7 @@ Every figure in the app has a **"How was this calculated?"** panel with the inpu
 
 ## Spending, income and averages
 
-- **Period totals:** money in (income-kind categories and uncategorised credits), spending (expense-kind categories and uncategorised debits), net cash flow = money in − spending, and *moved to savings & investments* (transfers into savings, offset, term-deposit, brokerage and super accounts, plus savings-kind categories).
+- **Period totals:** money in (income-kind categories), spending (expense-kind categories; every approved transaction has a category, so nothing is left out), net cash flow = money in − spending, and *moved to savings & investments* (transfers into savings, offset, term-deposit, brokerage and super accounts, plus savings-kind categories).
 - **Savings rate** = (money in − spending) ÷ money in, shown only when money in is above zero.
 - **Averages:** total ÷ number of days covered = per day; × 7 per week, × 14 per fortnight, × 365.25 ÷ 12 per month, × 365.25 ÷ 4 per quarter, × 365.25 per year. The panel states the transaction count, the dates and the number of weeks.
 - **Comparisons** (period vs previous, vs same period last year, financial year vs previous) describe differences in neutral words — *"Groceries was $46.00 above the previous month"* — never "overspent" or "good/bad".

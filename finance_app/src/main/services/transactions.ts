@@ -1,4 +1,4 @@
-import { Ctx, NOT_IN_SUPER, UserError, bool, categoryMap, json, listCategories, num, recordChange, str, getSettings } from './core';
+import { Ctx, NOT_IN_SUPER, UserError, bool, categoryMap, json, listCategories, num, recordChange, str, getSettings, returnToInbox } from './core';
 import { Row } from '../db/database';
 import { ISODate, addDays, isValidDate } from '../../domain/dates';
 import { Cents } from '../../domain/money';
@@ -285,6 +285,9 @@ export function updateTransaction(ctx: Ctx, id: string, patch: TxPatch, reason =
     const c = ctx.db.get('SELECT id FROM categories WHERE id = ?', [patch.categoryId]);
     if (!c) throw new UserError('That category no longer exists.');
   }
+  if (patch.categoryId === null && cur.status === 'posted' && !bool(cur.is_transfer) && !ctx.db.get('SELECT id FROM transaction_splits WHERE transaction_id = ?', [id])) {
+    throw new UserError('Every approved transaction needs a category. Choose a different category instead.');
+  }
   let suggestion: RuleSuggestion | null = null;
   let learned: string | null = null;
   ctx.db.tx(() => {
@@ -361,10 +364,14 @@ export function listTags(ctx: Ctx): { name: string; count: number }[] {
 
 /** Split one transaction across categories. Parts must add up to the original amount. */
 export function setSplits(ctx: Ctx, txId: string, parts: { categoryId: string | null; amountCents: number; note?: string | null }[]): TransactionDTO {
-  const cur = ctx.db.get('SELECT amount_cents FROM transactions WHERE id = ?', [txId]);
+  const cur = ctx.db.get('SELECT amount_cents, status, category_id, is_transfer FROM transactions WHERE id = ?', [txId]);
   if (!cur) throw new UserError('That transaction no longer exists.');
   const total = Number(cur.amount_cents);
+  if (!parts.length && cur.status === 'posted' && !cur.category_id && !bool(cur.is_transfer)) {
+    throw new UserError('Choose a category for this transaction before removing the split.');
+  }
   if (parts.length === 1) throw new UserError('A split needs at least two parts. To use one category, remove the split.');
+  if (parts.some((p) => !p.categoryId)) throw new UserError('Choose a category for each part of the split.');
   if (parts.length) {
     const sum = parts.reduce((a, p) => a + p.amountCents, 0);
     if (sum !== total) throw new UserError(`The parts add up to ${(sum / 100).toFixed(2)} but the transaction is ${(total / 100).toFixed(2)}.`);
@@ -401,6 +408,7 @@ export function addManualTransaction(ctx: Ctx, t: ManualTxInput): TransactionDTO
   const now = ctx.now();
   const categoriser = makeCategoriser(ctx);
   const s = t.categoryId ? null : categoriser.suggest({ description: t.description, amountCents: t.amountCents, accountId: t.accountId });
+  if (!t.categoryId && !s?.categoryId) throw new UserError('Choose a category. Geranium could not suggest one for this description.');
   ctx.db.run(
     `INSERT INTO transactions(id, account_id, date, amount_cents, original_description, clean_description, payee, category_id, category_source, rule_id,
       category_explanation, income_type, notes, status, confidence, original_data, created_at, updated_at)
@@ -536,7 +544,8 @@ function ruleSuggestionsFor(ctx: Ctx, description: string, categoryId: string, t
 
 export function acceptRuleSuggestion(ctx: Ctx, pattern: string, categoryId: string, applyToExisting: boolean, direction: 'in' | 'out' | 'any' = 'any'): { ruleId: string; updated: number } {
   const ruleId = createRule(ctx, { field: 'description', matchType: 'contains', pattern, categoryId, source: 'learned', direction, priority: 0, enabled: true });
-  const { updated } = applyToExisting ? applyRules(ctx, { ruleId, onlyUncategorised: false }) : { updated: 0 };
+  // Also fills in matching transactions waiting in the review inbox (they still need approving).
+  const { updated } = applyToExisting ? applyRules(ctx, { ruleId, onlyUncategorised: false, includeStaged: true }) : { updated: 0 };
   return { ruleId, updated };
 }
 
@@ -623,6 +632,8 @@ export function unlinkTransfer(ctx: Ctx, transferId: string): void {
     for (const txId of [t.out_tx_id, t.in_tx_id]) {
       if (!txId) continue;
       recordChange(ctx, 'transaction', String(txId), 'transfer', 'Linked as transfer', 'Unlinked', 'Changed by you');
+      // It no longer has a category, so it goes back to the review inbox to be given one.
+      returnToInbox(ctx, String(txId), 'Transfer link removed — choose a category');
       ctx.db.run("UPDATE transactions SET is_transfer = 0, transfer_id = NULL, category_id = NULL, category_source = NULL, category_explanation = 'Transfer link removed — please choose a category', updated_at = ? WHERE id = ?", [ctx.now(), String(txId)]);
     }
     ctx.db.run('DELETE FROM transfers WHERE id = ?', [transferId]);
