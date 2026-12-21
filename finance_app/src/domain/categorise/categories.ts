@@ -100,6 +100,15 @@ export const DEFAULT_CATEGORIES: CategorySeed[] = [
   e('personal', 'Personal care', 'discretionary', [
     e('personal.hair-beauty', 'Hair & beauty', 'discretionary'),
   ]),
+  // Government-issued licences and identity documents. They are paid every year or every few
+  // years, so they show as irregular costs in the true cost of living; a passport (every 10
+  // years) can be marked one-off to keep it out of yearly averages.
+  e('licences', 'Licences & ID', 'fixed', [
+    e('licences.drivers', "Driver's licence", 'fixed'),
+    e('licences.passport', 'Passport', 'fixed'),
+    e('licences.identity', 'Proof of age & ID cards', 'fixed'),
+    e('licences.other', 'Other licences, permits & checks', 'fixed'),
+  ]),
   e('travel', 'Travel', 'discretionary', [
     e('travel.flights', 'Flights', 'discretionary'),
     e('travel.accommodation', 'Accommodation', 'discretionary'),

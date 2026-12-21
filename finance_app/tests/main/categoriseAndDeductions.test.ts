@@ -3,7 +3,7 @@ import { testCtx } from '../helpers/ctx';
 import { suggestCategory, suggestRules } from '@domain/categorise/learning';
 import { defaultRules } from '@domain/categorise/rules';
 import { fineMerchantKey, merchantKey } from '@domain/categorise/clean';
-import { saveAccount, saveCategory } from '@main/services/core';
+import { listCategories, saveAccount, saveCategory, seedDefaults } from '@main/services/core';
 import { addManualTransaction, createRule, repairLearnedRules, setSplits, updateTransaction, listTransactions, makeCategoriser } from '@main/services/transactions';
 import { deductionItems, taxEstimate } from '@main/services/taxes';
 
@@ -118,5 +118,18 @@ describe('tax-deductible expense categories', () => {
     const e = taxEstimate(ctx, '2025-26');
     expect(e.deductionsCents - before).toBe(4550 + 89000 + 4000 + 15000 + 3300);
     expect(e.sourceLines.find((l) => l.label === 'Deductions')?.basis).toMatch(/D4 \$890\.00, D5 \$235\.50, other \$33\.00/);
+  });
+});
+
+describe('licences and ID', () => {
+  it('has categories for licences and identity documents, added to existing data too', async () => {
+    const ctx = await testCtx();
+    ctx.db.run("DELETE FROM categories WHERE id LIKE 'licences%'");
+    seedDefaults(ctx);
+    const cats = listCategories(ctx).filter((c) => c.id.startsWith('licences'));
+    expect(cats.map((c) => [c.id, c.parentId])).toEqual([
+      ['licences', null], ['licences.drivers', 'licences'], ['licences.passport', 'licences'], ['licences.identity', 'licences'], ['licences.other', 'licences'],
+    ]);
+    expect(suggestCategory({ description: 'AUSTRALIAN PASSPORT OFFICE CANBERRA', amountCents: -40800 }, defaultRules(), []).categoryId).toBe('licences.passport');
   });
 });

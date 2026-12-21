@@ -257,6 +257,8 @@ const DEFAULTS: D[] = [
   // Amazon is several different businesses: the cloud service and Prime are not shopping.
   ['AMAZON WEB SERVICES', 'subscriptions.software', { direction: 'out', priority: 1 }],
   ['AMAZON PRIME', 'subscriptions.streaming', { direction: 'out', priority: 1 }],
+  ['AUSTRALIAN PASSPORT', 'licences.passport', { direction: 'out', priority: 1 }],
+  ['PASSPORT OFFICE', 'licences.passport', { direction: 'out', priority: 1 }],
 ];
 
 export function defaultRules(): Rule[] {

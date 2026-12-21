@@ -2,6 +2,10 @@
 
 Releases are on the [GitHub releases page](https://github.com/BearyNatural/claude/releases) (tags `finance_app-v<version>-build<n>`, marked as pre-releases while Geranium is at 0.x).
 
+## 0.9.0 — 21 December 2026
+
+- **New spending categories: Licences & ID** — Driver's licence, Passport, Proof of age & ID cards (such as an 18+ card), and Other licences, permits & checks. They are added to existing data automatically. Payments to the Australian Passport Office are categorised as Passport. A passport lasts ten years, so mark it *one-off* if you don't want it counted in a single year's cost of living.
+
 ## 0.8.6 — 19 November 2026
 
 - Security: the test runner is upgraded to Vitest 4.1.12, fixing the Vitest and Tinypool advisories (development only — not part of the app). `minimatch` in the desktop packaging tools is moved to 11.0.9. OSV-Scanner is clean again.
