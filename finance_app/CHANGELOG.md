@@ -2,6 +2,11 @@
 
 Releases are on the [GitHub releases page](https://github.com/BearyNatural/claude/releases) (tags `finance_app-v<version>-build<n>`, marked as pre-releases while Geranium is at 0.x).
 
+## 0.9.1 — 21 December 2026
+
+- **Fixed: category lists out of order after an update.** New built-in categories (such as Licences & ID) could appear mixed in with another group, e.g. Travel between Licences & ID and its subcategories. Category lists now always show each category followed by its own subcategories, and the built-in order is restored when Geranium opens.
+- **Your own categories appear under their parent** in category lists, after the built-in ones, rather than at the end of the list.
+
 ## 0.9.0 — 21 December 2026
 
 - **New spending categories: Licences & ID** — Driver's licence, Passport, Proof of age & ID cards (such as an 18+ card), and Other licences, permits & checks. They are added to existing data automatically. Payments to the Australian Passport Office are categorised as Passport. A passport lasts ten years, so mark it *one-off* if you don't want it counted in a single year's cost of living.

@@ -136,6 +136,9 @@ export function seedDefaults(ctx: Ctx): void {
   ctx.db.tx(() => {
     flattenCategories().forEach((c, i) => {
       ctx.db.run('INSERT OR IGNORE INTO categories(id, parent_id, name, kind, nature, is_default, sort_order) VALUES(?,?,?,?,?,1,?)', [c.key, c.parentKey, c.name, c.kind, c.nature, i]);
+      // Built-in categories added in a later version are inserted mid-list, so keep every
+      // built-in category's position in step with the current list.
+      ctx.db.run('UPDATE categories SET sort_order = ? WHERE id = ? AND is_default = 1 AND sort_order <> ?', [i, c.key, i]);
     });
     for (const r of defaultRules()) {
       ctx.db.run(
@@ -161,14 +164,37 @@ export function recordChange(ctx: Ctx, entity: string, entityId: string, field: 
 
 /* ------------------------------ categories ------------------------------ */
 
+/**
+ * Categories in tree order: each category is followed by its subcategories. Siblings list the
+ * built-in ones first (in their built-in order), then the user's own in the order they were made.
+ */
 export function listCategories(ctx: Ctx, includeArchived = false): CategoryDTO[] {
-  const rows = ctx.db.all('SELECT * FROM categories ORDER BY sort_order, name');
+  const rows = ctx.db.all('SELECT * FROM categories ORDER BY is_default DESC, sort_order, name');
   const byId = new Map(rows.map((r) => [String(r.id), r]));
-  const path = (r: Row): string => {
+  const path = (r: Row, seen = new Set<string>()): string => {
     const parent = r.parent_id ? byId.get(String(r.parent_id)) : undefined;
-    return parent ? `${path(parent)} › ${r.name}` : String(r.name);
+    if (!parent || seen.has(String(r.id))) return String(r.name);
+    seen.add(String(r.id));
+    return `${path(parent, seen)} › ${r.name}`;
   };
-  return rows
+  const children = new Map<string | null, Row[]>();
+  for (const r of rows) {
+    const parent = r.parent_id && byId.has(String(r.parent_id)) ? String(r.parent_id) : null;
+    children.set(parent, [...(children.get(parent) ?? []), r]);
+  }
+  const ordered: Row[] = [];
+  const placed = new Set<string>();
+  const visit = (parent: string | null) => {
+    for (const r of children.get(parent) ?? []) {
+      if (placed.has(String(r.id))) continue;
+      placed.add(String(r.id));
+      ordered.push(r);
+      visit(String(r.id));
+    }
+  };
+  visit(null);
+  for (const r of rows) if (!placed.has(String(r.id))) ordered.push(r); // a parent loop; never expected
+  return ordered
     .filter((r) => includeArchived || !bool(r.archived))
     .map((r) => ({
       id: String(r.id),

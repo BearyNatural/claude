@@ -133,3 +133,29 @@ describe('licences and ID', () => {
     expect(suggestCategory({ description: 'AUSTRALIAN PASSPORT OFFICE CANBERRA', amountCents: -40800 }, defaultRules(), []).categoryId).toBe('licences.passport');
   });
 });
+
+describe('category order', () => {
+  it('lists each category with its own subcategories after an upgrade adds built-in ones mid-list', async () => {
+    const ctx = await testCtx();
+    // Data created before Licences & ID existed: every built-in after it sat one group earlier.
+    const removed = ctx.db.all<{ sort_order: number }>("SELECT sort_order FROM categories WHERE id LIKE 'licences%'").map((r) => r.sort_order);
+    ctx.db.run("DELETE FROM categories WHERE id LIKE 'licences%'");
+    ctx.db.run('UPDATE categories SET sort_order = sort_order - ? WHERE sort_order > ?', [removed.length, Math.max(...removed)]);
+    const mine = saveCategory(ctx, { name: "Partner's share of bills", parentId: 'utilities', kind: 'expense', nature: 'fixed' });
+    seedDefaults(ctx);
+    const list = listCategories(ctx);
+    // Every category comes after its parent, with nothing from another group in between.
+    for (const [i, c] of list.entries()) {
+      if (!c.parentId) continue;
+      const p = list.findIndex((x) => x.id === c.parentId);
+      expect(p).toBeLessThan(i);
+      expect(list.slice(p + 1, i).every((x) => x.path.startsWith(list[p]!.path + ' › '))).toBe(true);
+    }
+    const ids = list.map((c) => c.id);
+    expect(ids.slice(ids.indexOf('licences'), ids.indexOf('licences') + 6)).toEqual(['licences', 'licences.drivers', 'licences.passport', 'licences.identity', 'licences.other', 'travel']);
+    // The user's own category sits with its parent, after the built-in ones.
+    const utilities = list.filter((c) => c.parentId === 'utilities').map((c) => c.id);
+    expect(utilities.at(-1)).toBe(mine);
+    expect(ids.indexOf(mine)).toBe(ids.indexOf(utilities.at(-2)!) + 1);
+  });
+});
