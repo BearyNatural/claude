@@ -193,9 +193,21 @@ CREATE INDEX idx_learning_examples_kind ON learning_examples(kind, created_at);
 CREATE TABLE learning_models (kind TEXT PRIMARY KEY, model TEXT NOT NULL, trained_at TEXT NOT NULL);
 `;
 
+/** A goal can cover several accounts; goals that tracked one account keep it. */
+const V3 = `
+CREATE TABLE goal_accounts (
+  goal_id TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE, account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  PRIMARY KEY (goal_id, account_id)
+);
+INSERT INTO goal_accounts(goal_id, account_id)
+  SELECT g.id, g.linked_account_id FROM goals g JOIN accounts a ON a.id = g.linked_account_id;
+UPDATE goals SET linked_account_id = NULL;
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, description: 'Initial schema', up: (db) => db.exec(V1) },
   { version: 2, description: 'Learning from your documents', up: (db) => db.exec(V2) },
+  { version: 3, description: 'Goals that cover several accounts', up: (db) => db.exec(V3) },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

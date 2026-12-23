@@ -313,7 +313,7 @@ export function seedDemo(ctx: Ctx): void {
     saveSinkingFund(ctx, { id: '', name: 'Christmas', targetCents: 120000, savedCents: 50000, dueDate: makeDate(parts(ctx.today()).y, 12, 15), categoryId: 'shopping.gifts', repeat: 'annually' });
     saveSinkingFund(ctx, { id: '', name: 'Home insurance', targetCents: 218000, savedCents: 150000, dueDate: nextQ([11], 20), categoryId: 'housing.insurance', repeat: 'annually' });
 
-    saveGoal(ctx, { id: '', name: 'Emergency fund', type: 'emergency-fund', targetCents: 2000000, currentCents: 0, targetDate: null, contributionCents: 65000, contributionFrequency: 'monthly', annualRatePercent: 4.5, linkedAccountId: saver });
+    saveGoal(ctx, { id: '', name: 'Emergency fund', type: 'emergency-fund', targetCents: 2000000, currentCents: 0, targetDate: null, contributionCents: 65000, contributionFrequency: 'monthly', annualRatePercent: 4.5, accountIds: [saver] });
     saveGoal(ctx, { id: '', name: 'Japan holiday', type: 'holiday', targetCents: 800000, currentCents: 180000, targetDate: '2027-09-01', contributionCents: 30000, contributionFrequency: 'monthly', annualRatePercent: 4.5 });
     saveGoal(ctx, { id: '', name: 'Kitchen renovation', type: 'renovation', targetCents: 3000000, currentCents: 450000, targetDate: '2028-06-30', contributionCents: 50000, contributionFrequency: 'fortnightly', annualRatePercent: 0 });
 

@@ -422,6 +422,8 @@ export function deleteAccount(ctx: Ctx, id: string): { deleted: boolean } {
     ctx.db.run('DELETE FROM balance_snapshots WHERE account_id = ?', [id]);
     ctx.db.run('DELETE FROM super_entries WHERE account_id = ?', [id]);
     ctx.db.run('DELETE FROM import_profiles WHERE account_id = ?', [id]);
+    ctx.db.run('UPDATE term_deposits SET account_id = NULL WHERE account_id = ?', [id]);
+    ctx.db.run('DELETE FROM goal_accounts WHERE account_id = ?', [id]);
     ctx.db.run('DELETE FROM imports WHERE account_id = ?', [id]);
     ctx.db.run('DELETE FROM accounts WHERE id = ?', [id]);
   });

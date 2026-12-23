@@ -2,6 +2,7 @@ import { ISODate, addDays, formatDate } from '../dates';
 import { Cents, formatMoney, roundCents } from '../money';
 import { FREQUENCY_DAYS, Frequency, PER_LABEL } from '../periods';
 import { nthOccurrence, occurrences } from '../schedule';
+import type { AccountType } from '../accounts';
 import { equivalentPeriodicRate } from './compound';
 
 export type GoalType = 'emergency-fund' | 'property' | 'land' | 'holiday' | 'vehicle' | 'renovation' | 'retirement' | 'custom';
@@ -41,6 +42,46 @@ export interface GoalProjection {
   requiredContributionCents: Cents | null;
   reachesTargetByDate: boolean | null;
   explanation: string;
+}
+
+/** Accounts people usually save towards something in. */
+export const GOAL_ACCOUNT_TYPES: AccountType[] = ['savings', 'high-interest-savings'];
+
+/** Open savings accounts that no goal covers yet. */
+export function savingsAccountsWithoutGoal<A extends { id: string; type: AccountType; status: string }>(accounts: A[], goals: { accountIds: string[] }[]): A[] {
+  return accounts.filter((a) => GOAL_ACCOUNT_TYPES.includes(a.type) && a.status === 'active' && !goals.some((g) => g.accountIds.includes(a.id)));
+}
+
+export interface GoalAccount {
+  name: string;
+  interestRate: number | null;
+  balance: { balanceCents: Cents } | null;
+}
+
+/**
+ * The name and assumed interest a goal's accounts suggest: the first account's name, and their
+ * rates averaged by balance. With any rate unknown there is no average to give, so it is 0.
+ */
+export function goalFieldsFromAccounts(accounts: GoalAccount[]): { name: string; annualRatePercent: number } {
+  const name = accounts[0]?.name ?? '';
+  if (!accounts.length || accounts.some((a) => a.interestRate === null)) return { name, annualRatePercent: 0 };
+  const weight = (a: GoalAccount) => Math.max(0, a.balance?.balanceCents ?? 0);
+  const total = accounts.reduce((sum, a) => sum + weight(a), 0);
+  const rate = total > 0
+    ? accounts.reduce((sum, a) => sum + a.interestRate! * weight(a), 0) / total
+    : accounts.reduce((sum, a) => sum + a.interestRate!, 0) / accounts.length;
+  return { name, annualRatePercent: Math.round(rate * 100) / 100 };
+}
+
+/** Fills a new goal from its accounts. Anything typed is kept: only blanks and earlier suggestions change. */
+export function fillGoalFromAccounts<T extends { name: string; annualRatePercent: number }>(form: T, next: GoalAccount[], previous: GoalAccount[]): T {
+  const from = goalFieldsFromAccounts(next);
+  const before = goalFieldsFromAccounts(previous);
+  return {
+    ...form,
+    name: !form.name.trim() || form.name === before.name ? from.name : form.name,
+    annualRatePercent: !form.annualRatePercent || form.annualRatePercent === before.annualRatePercent ? from.annualRatePercent : form.annualRatePercent,
+  };
 }
 
 const MAX_PERIODS = 100 * 365;

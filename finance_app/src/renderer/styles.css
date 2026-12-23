@@ -292,7 +292,7 @@ textarea.input { min-height: 72px; resize: vertical; }
 .input-money span { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--text-3); pointer-events: none; }
 .input-money .input { padding-left: 22px; }
 .check { display: inline-flex; gap: 8px; align-items: flex-start; cursor: pointer; }
-.check input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--accent); }
+.check input { flex-shrink: 0; width: 18px; height: 18px; margin-top: 2px; accent-color: var(--accent); }
 .form-grid { display: grid; gap: 12px 14px; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
 .form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 .segmented { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; }

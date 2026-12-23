@@ -15,44 +15,61 @@ import { occurrences } from '../../domain/schedule';
 
 /* ------------------------------ goals ------------------------------ */
 
-function goalFromRow(r: Record<string, unknown>): Goal & { linkedAccountId: string | null } {
+function goalFromRow(r: Record<string, unknown>): Goal {
   return {
     id: String(r.id), name: String(r.name), type: r.type as GoalType, targetCents: Number(r.target_cents), currentCents: Number(r.current_cents),
     targetDate: str(r.target_date), contributionCents: Number(r.contribution_cents), contributionFrequency: r.contribution_frequency as Frequency,
-    annualRatePercent: Number(r.rate_percent), oneOffs: json(r.one_offs, []), linkedAccountId: str(r.linked_account_id),
+    annualRatePercent: Number(r.rate_percent), oneOffs: json(r.one_offs, []),
   };
 }
 
 export function listGoals(ctx: Ctx) {
-  const accounts = new Map(listAccounts(ctx).map((a) => [a.id, a]));
+  const all = listAccounts(ctx);
+  const links = ctx.db.all('SELECT goal_id, account_id FROM goal_accounts');
   return ctx.db.all('SELECT * FROM goals ORDER BY created_at').map((r) => {
     const g = goalFromRow(r);
-    // A goal linked to an account uses that account's latest known balance as its current amount.
-    const acc = g.linkedAccountId ? accounts.get(g.linkedAccountId) : undefined;
-    const current = acc?.balance ? Math.max(0, acc.balance.balanceCents) : g.currentCents;
-    const goal = { ...g, currentCents: current };
-    return { ...goal, currentSource: acc?.balance ? `${acc.name}: ${acc.balance.label}` : 'Entered by you', projection: projectGoal(goal, ctx.today()) };
+    // A goal that covers accounts uses their latest known balances, added together, as its current amount.
+    const accounts = all.filter((a) => links.some((l) => l.goal_id === g.id && l.account_id === a.id));
+    const known = accounts.filter((a) => a.balance);
+    const missing = accounts.length - known.length;
+    const goal = { ...g, currentCents: known.length ? Math.max(0, known.reduce((sum, a) => sum + a.balance!.balanceCents, 0)) : g.currentCents };
+    let source = 'Entered by you';
+    if (accounts.length === 1) source = known.length ? `${accounts[0].name}: ${accounts[0].balance!.label}` : `${accounts[0].name} has no balance yet`;
+    else if (accounts.length) source = `${accounts.length} accounts added together${missing ? `; ${missing} ${missing === 1 ? 'has' : 'have'} no balance yet` : ''}`;
+    return {
+      ...goal, currentSource: source, accountIds: accounts.map((a) => a.id), projection: projectGoal(goal, ctx.today()),
+      accounts: accounts.map((a) => ({ id: a.id, name: a.name, balanceCents: a.balance?.balanceCents ?? null, balanceDate: a.balance?.date ?? null })),
+    };
   });
 }
 
-export function saveGoal(ctx: Ctx, g: Goal & { linkedAccountId?: string | null }): string {
+export function saveGoal(ctx: Ctx, g: Goal & { accountIds?: string[] }): string {
   if (!g.name.trim()) throw new UserError('Give the goal a name.');
   if (g.targetCents <= 0) throw new UserError('Enter a target amount.');
   if (g.targetDate && !isValidDate(g.targetDate)) throw new UserError('The target date is not valid.');
   if (g.annualRatePercent < -50 || g.annualRatePercent > 50) throw new UserError('Enter an interest assumption between -50% and 50%.');
+  const accountIds = [...new Set(g.accountIds ?? [])];
+  for (const a of accountIds) if (!ctx.db.get('SELECT id FROM accounts WHERE id = ?', [a])) throw new UserError('One of those accounts no longer exists. Choose the accounts again.');
   const id = g.id || ctx.id();
-  ctx.db.run(`INSERT INTO goals(id, name, type, target_cents, current_cents, target_date, contribution_cents, contribution_frequency, rate_percent, one_offs, linked_account_id, created_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
-    ON CONFLICT(id) DO UPDATE SET name=excluded.name, type=excluded.type, target_cents=excluded.target_cents, current_cents=excluded.current_cents,
-      target_date=excluded.target_date, contribution_cents=excluded.contribution_cents, contribution_frequency=excluded.contribution_frequency,
-      rate_percent=excluded.rate_percent, one_offs=excluded.one_offs, linked_account_id=excluded.linked_account_id`,
-    [id, g.name.trim(), g.type, g.targetCents, g.currentCents, g.targetDate ?? null, g.contributionCents, g.contributionFrequency, g.annualRatePercent, JSON.stringify(g.oneOffs ?? []), g.linkedAccountId ?? null, ctx.now()]);
+  ctx.db.tx(() => {
+    ctx.db.run(`INSERT INTO goals(id, name, type, target_cents, current_cents, target_date, contribution_cents, contribution_frequency, rate_percent, one_offs, created_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET name=excluded.name, type=excluded.type, target_cents=excluded.target_cents, current_cents=excluded.current_cents,
+        target_date=excluded.target_date, contribution_cents=excluded.contribution_cents, contribution_frequency=excluded.contribution_frequency,
+        rate_percent=excluded.rate_percent, one_offs=excluded.one_offs`,
+      [id, g.name.trim(), g.type, g.targetCents, g.currentCents, g.targetDate ?? null, g.contributionCents, g.contributionFrequency, g.annualRatePercent, JSON.stringify(g.oneOffs ?? []), ctx.now()]);
+    ctx.db.run('DELETE FROM goal_accounts WHERE goal_id = ?', [id]);
+    for (const a of accountIds) ctx.db.run('INSERT INTO goal_accounts(goal_id, account_id) VALUES(?,?)', [id, a]);
+  });
   ctx.changed('goals');
   return id;
 }
 
 export function deleteGoal(ctx: Ctx, id: string): void {
-  ctx.db.run('DELETE FROM goals WHERE id = ?', [id]);
+  ctx.db.tx(() => {
+    ctx.db.run('DELETE FROM goal_accounts WHERE goal_id = ?', [id]);
+    ctx.db.run('DELETE FROM goals WHERE id = ?', [id]);
+  });
   ctx.changed('goals');
 }
 
@@ -197,8 +214,17 @@ function tdFromRow(r: Record<string, unknown>): TermDeposit & { status: string; 
 export function listTermDeposits(ctx: Ctx) {
   const tds = ctx.db.all('SELECT * FROM term_deposits ORDER BY maturity_date').map(tdFromRow);
   const active = tds.filter((t) => t.status === 'active');
+  const accounts = listAccounts(ctx);
   return {
-    deposits: tds.map((t) => ({ ...t, schedule: tdSchedule(t), daysToMaturity: diffDays(ctx.today(), t.maturityDate) })),
+    deposits: tds.map((t) => {
+      const acc = accounts.find((a) => a.id === t.accountId);
+      return {
+        ...t, schedule: tdSchedule(t), daysToMaturity: diffDays(ctx.today(), t.maturityDate),
+        account: acc ? { name: acc.name, numberMasked: acc.numberMasked, balanceCents: acc.balance?.balanceCents ?? null, balanceDate: acc.balance?.date ?? null } : null,
+      };
+    }),
+    /** Open term deposit accounts with no current deposit recorded: their rate and maturity date are still needed. */
+    accountsNeedingDetails: accounts.filter((a) => a.type === 'term-deposit' && a.status === 'active' && !active.some((t) => t.accountId === a.id)),
     ladder: tdLadder(active, ctx.today()),
     totalPrincipalCents: active.reduce((a, t) => a + t.principalCents, 0),
   };
@@ -208,6 +234,7 @@ export function saveTermDeposit(ctx: Ctx, t: TermDeposit & { status?: string; re
   if (!t.institution.trim()) throw new UserError('Enter the institution.');
   if (t.principalCents <= 0) throw new UserError('Enter the amount deposited.');
   if (!isValidDate(t.startDate) || !isValidDate(t.maturityDate) || t.maturityDate <= t.startDate) throw new UserError('The maturity date must be after the start date.');
+  if (t.accountId && !ctx.db.get('SELECT id FROM accounts WHERE id = ?', [t.accountId])) throw new UserError('That account no longer exists. Choose another one.');
   const id = t.id || ctx.id();
   ctx.db.run(`INSERT INTO term_deposits(id, institution, name, principal_cents, start_date, maturity_date, rate_percent, interest_frequency, interest_handling,
       interest_destination, account_id, status, reminder_days, notes, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
@@ -327,7 +354,11 @@ export function buildAssumptions(ctx: Ctx, months = 12): BuiltAssumptions {
     warnings.push('No spending history is available for the last six months, so everyday spending is not included.');
   }
 
-  const tds = listTermDeposits(ctx).deposits.filter((t) => t.status === 'active' && t.maturityDate >= today);
+  const deposits = listTermDeposits(ctx);
+  const tds = deposits.deposits.filter((t) => t.status === 'active' && t.maturityDate >= today);
+  if (deposits.accountsNeedingDetails.length) {
+    warnings.push(`${deposits.accountsNeedingDetails.map((a) => a.name).join(', ')}: no maturity date yet, so not included. Add it on the Term deposits screen.`);
+  }
   const brokerage = accounts.filter((a) => a.type === 'brokerage' && a.balance);
   const assumptions: ForecastAssumptions = {
     startDate: today,

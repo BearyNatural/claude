@@ -2,6 +2,16 @@
 
 Releases are on the [GitHub releases page](https://github.com/BearyNatural/claude/releases) (tags `finance_app-v<version>-build<n>`, marked as pre-releases while Geranium is at 0.x).
 
+## 0.9.4 — 23 December 2026
+
+- **Term deposit accounts now appear on the Term deposits screen.** An account whose type is Term deposit is listed there with its balance, ready for its rate and maturity date. Its institution, name, balance and date are filled in for you.
+- **Choose the account when adding or editing a term deposit.** The deposit then shows its account and latest balance. Deposits you had already added can be linked the same way. Net worth counts the account once.
+- The account's own panel has a **Rate and maturity date** button. When a deposit is marked as matured, its account is listed again for the next term.
+- **Savings accounts now appear on the Savings goals screen.** Savings and high-interest savings accounts without a goal are listed with their balance. **Set a goal** fills in the account, its name and its interest rate, and the goal then follows the account's balance. The account's own panel has a **Savings goal** button.
+- **One goal can cover several accounts.** Tick the accounts that count towards it, including term deposits and investments, and their balances are added together. The goal lists each account's share. Goals that already followed an account keep it.
+- A new term deposit no longer starts with a made-up rate and maturity date, and the forecast says when a term deposit account is left out because it has no maturity date.
+- **Next maturity** on that screen no longer shows a deposit that has already matured.
+
 ## 0.9.3 — 23 December 2026
 
 - **Fixed: super fund transaction exports (CSV) imported as $0.00.** Geranium did not recognise a "Total Amount" column and picked two columns of zeros instead, leaving out fee and tax rows. It now reads the total, and every row is imported.

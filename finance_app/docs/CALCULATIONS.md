@@ -78,11 +78,13 @@ A day-by-day projection from today, for up to 50 years:
 - Interest per period = principal × rate × days ÷ 365 (simple interest on actual days — the usual Australian convention).
 - At maturity: one payment. Monthly/quarterly/annual interest can be **paid out** or **added** (compounding); with compounding the next period's interest is on the larger balance.
 - The **maturity timeline** lists deposits by maturity date with the total available by each date. Nothing is suggested.
+- A deposit can be linked to its *Term deposit* account. The account's latest balance and that balance's date are offered as the principal and start date, so interest is worked out from a known figure. Net worth uses the account's balance only; the forecast uses the deposit's principal and maturity date only, so nothing is counted twice.
 
 ## Savings goals and calculators
 
 - **Compound growth:** the equivalent rate per contribution period for a nominal annual rate compounded *m* times a year, with contributions *k* times a year, is (1 + r/m)^(m/k) − 1. Contributions can be at the start or end of each period and can increase by a percentage each year. Results separate money contributed from estimated growth.
 - **Goal projection:** starting from the saved amount, contributions are added on their schedule with interest at the goal's assumed rate until the target is reached (checked up to 100 years).
+- **Goals that cover accounts:** the saved amount is the latest known balance of each ticked account, added together. An account ticked for two goals counts in both, and the form says so. The interest rate suggested for a new goal is the accounts' rates averaged by balance, or 0% if any rate is unknown.
 - **Contribution needed by a target date:** shortfall × i ÷ ((1 + i)^n − 1), where n is the number of scheduled contributions before the date and the shortfall allows for growth on the current balance.
 - **Super projection** (calculator): year by year, starting balance + before-tax contributions less contributions tax (15% by default) + after-tax contributions, less fees, plus an assumed net return; contributions can grow each year. Results are in future dollars. Assumptions are always shown; nothing is a recommendation.
 

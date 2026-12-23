@@ -4,6 +4,7 @@ import { useApp } from '../lib/app';
 import { Badge, Card, Checkbox, DataTable, DateField, DateText, Dialog, Drawer, ErrorText, Explain, Freshness, Loading, Money, MoneyField, NumberField, Page, SelectField, TextField, useConfirm } from '../components/ui';
 import { AccountSelect, todayLocal } from '../components/pickers';
 import { ACCOUNT_TYPE_LABEL, AccountType, VALUE_SOURCE_LABEL, isLiability } from '@domain/accounts';
+import { GOAL_ACCOUNT_TYPES } from '@domain/planning/goals';
 import type { AccountDTO } from '../../shared/types';
 
 function AccountForm({ initial, onSaved, onCancel }: { initial?: AccountDTO; onSaved: () => void; onCancel: () => void }) {
@@ -81,6 +82,8 @@ function AccountDrawer({ account, onClose }: { account: AccountDTO; onClose: () 
             <button className="btn" onClick={() => setEditing(true)}>Edit</button>
             <button className="btn" onClick={() => navigate('transactions', { accountId: account.id })}>View transactions</button>
             <button className="btn" onClick={() => navigate('import')}>Import statement</button>
+            {account.type === 'term-deposit' && <button className="btn" onClick={() => navigate('term-deposits', { accountId: account.id })}>Rate and maturity date</button>}
+            {GOAL_ACCOUNT_TYPES.includes(account.type) && <button className="btn" onClick={() => navigate('goals', { accountId: account.id })}>Savings goal</button>}
           </div>
           <Card title="Balance history" sub="Every value is labelled with how it is known and its date">
             {balances.data?.length ? (

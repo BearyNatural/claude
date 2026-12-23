@@ -81,6 +81,46 @@ export function tdSchedule(td: TermDeposit): TdSchedule {
   };
 }
 
+/** What an account already says about the deposit in it. */
+export interface TdAccount {
+  name: string;
+  institution: string | null;
+  interestRate: number | null;
+  balance: { balanceCents: Cents; date: ISODate } | null;
+}
+
+/** The part of the term deposit form an account can fill in. */
+export interface TdAccountFields {
+  institution: string;
+  name: string | null;
+  principalCents: Cents;
+  startDate: ISODate | null;
+  annualRatePercent: number | null;
+}
+
+/**
+ * Details for a deposit taken from its account. The latest balance is used as the amount deposited
+ * and that balance's date as the start, so expected interest runs from a figure that is known.
+ */
+export function tdFieldsFromAccount(a: TdAccount): TdAccountFields {
+  const known = a.balance && a.balance.balanceCents > 0 ? a.balance : null;
+  return { institution: a.institution ?? '', name: a.name, principalCents: known?.balanceCents ?? 0, startDate: known?.date ?? null, annualRatePercent: a.interestRate };
+}
+
+/**
+ * Fills the form from the chosen account. Anything typed is kept: only blank fields, and fields
+ * still showing what the previously chosen account filled in, change.
+ */
+export function fillFromAccount<T extends TdAccountFields>(form: T, next: TdAccount | null, previous: TdAccount | null): T {
+  const blank: TdAccountFields = { institution: '', name: null, principalCents: 0, startDate: null, annualRatePercent: null };
+  const from = next ? tdFieldsFromAccount(next) : blank;
+  const before = previous ? tdFieldsFromAccount(previous) : blank;
+  const out = { ...form };
+  const fill = <K extends keyof TdAccountFields>(k: K) => { if (form[k] === blank[k] || form[k] === before[k]) (out as TdAccountFields)[k] = from[k]; };
+  fill('institution'); fill('name'); fill('principalCents'); fill('startDate'); fill('annualRatePercent');
+  return out;
+}
+
 export interface LadderRung {
   td: TermDeposit;
   maturityDate: ISODate;
