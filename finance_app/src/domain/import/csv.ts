@@ -1,5 +1,6 @@
 import Papa from 'papaparse';
-import { parseMoney } from '../money';
+import { formatMoney, parseMoney } from '../money';
+import { isContributionTypeColumn } from '../categorise/superannuation';
 import { DateFormat, detectDateFormat, parseDateAs } from './dateFormats';
 import { Confidence, ParsedStatement, ParsedTransaction, emptyStatement, lowestConfidence, ImportFormat } from './types';
 
@@ -62,11 +63,13 @@ export function readDelimited(text: string): string[][] {
 const H = {
   processingDate: /^(processed|processing|posting|posted|value|effective|settle(ment)?|cleared)\s*date$|^date\s*(processed|posted|cleared)$/i,
   date: /^(transaction\s*|trans\.?\s*|txn\s*|trade\s*|purchase\s*|payment\s*)?date$|^date(\s*of\s*transaction)?$|^(date\s*posted|posted)$/i,
-  description: /^(transaction\s*)?(description|details|narrative|narration|particulars)$|^description\s*\d?$|^transaction$|^memo$|^desc/i,
+  description: /^(transaction\s*)?(description|details|narrative|narration|particulars)$|^description\s*\d?$|^transaction$|^memo$|^desc|^(transaction\s*)?title$/i,
   payee: /^(payee|merchant(\s*name)?|counterparty|recipient|paid\s*to)$/i,
   debit: /^(debit(s)?(\s*amount)?|withdrawal(s)?|money\s*out|paid\s*out|out|debit\s*\(\$?\)|dr)$/i,
   credit: /^(credit(s)?(\s*amount)?|deposit(s)?|money\s*in|paid\s*in|in|credit\s*\(\$?\)|cr)$/i,
   amount: /^((transaction|net)\s*)?amount(\s*\(aud\)|\s*aud|\s*\(\$\))?$|^value$|^amt$/i,
+  /** Used only when there is no plain "Amount" column and no debit/credit pair. */
+  totalAmount: /^(total|gross|payment)\s*(amount|value)(\s*\(aud\)|\s*aud|\s*\(\$\))?$|^amount\s*total$|^total(\s*\(aud\)|\s*aud|\s*\(\$\))?$/i,
   balance: /^(running\s*|account\s*|closing\s*)?balance(\s*\(aud\))?$|^bal$/i,
   reference: /^(reference|ref(erence)?\s*(no|number|#)?|transaction\s*(id|reference|ref)|receipt(\s*no)?|cheque(\s*(no|number))?|serial(\s*number)?|id|bank\s*reference)$/i,
   account: /^(account|account\s*(no|number|#)|acct(\s*no)?|card(\s*(no|number))?)$/i,
@@ -225,6 +228,7 @@ export function detectMapping(rows: string[][]): MappingDetection {
   let debit = byHeader(H.debit, (p) => p.textRate < 0.2);
   let credit = byHeader(H.credit, (p) => p.textRate < 0.2);
   let amount = byHeader(H.amount, (p) => p.numericRate >= 0.6);
+  if (!amount && !(debit && credit)) amount = byHeader(H.totalAmount, (p) => p.numericRate >= 0.6);
   let balance = byHeader(H.balance, (p) => p.numericRate >= 0.6);
   const indicator = byHeader(H.indicator, (p) => p.indicatorRate >= 0.8) ?? profiles.find((p) => !used.has(p.index) && p.indicatorRate >= 0.95 && p.nonEmpty > 0);
 
@@ -238,7 +242,8 @@ export function detectMapping(rows: string[][]): MappingDetection {
   } else {
     if (!amount) {
       // Headerless: choose between numeric columns using the running-balance check.
-      const cands = numericCols.filter((p) => p !== balance);
+      // A column that is $0.00 on every row is never the amount.
+      const cands = numericCols.filter((p) => p !== balance && (p.hasNegative || p.hasPositive));
       if (cands.length === 1) amount = cands[0];
       else if (cands.length >= 2) {
         let best: { a: ColumnProfile; b: ColumnProfile; score: number } | null = null;
@@ -280,6 +285,10 @@ export function detectMapping(rows: string[][]): MappingDetection {
         };
       }
       used.add(amount.index);
+      const blank = sample.length - amount.nonEmpty;
+      if (blank > sample.length * 0.1) {
+        questions.push(`"${amount.header}" is empty on ${blank} of ${sample.length} rows. Is it the column with the amount?`);
+      }
       if (indicator && !used.has(indicator.index)) {
         amountMode = 'amount-with-indicator';
         used.add(indicator.index);
@@ -308,7 +317,15 @@ export function detectMapping(rows: string[][]): MappingDetection {
   }
   if (balance) used.add(balance.index);
   if (!balance) {
-    const cand = numericCols.find((p) => !used.has(p.index));
+    const cand = numericCols.find((p) => {
+      if (used.has(p.index)) return false;
+      if (!headerCells || !amount) return true;
+      // With headings, another number column is only the balance if it moves like one.
+      const am = sample.map((r) => cents(r[amount!.index]));
+      const neg = am.map((v) => (v === null ? null : -v));
+      const bm = sample.map((r) => cents(r[p.index]));
+      return Math.max(runningBalanceScore(am, bm).score, runningBalanceScore(neg, bm).score) >= 0.5;
+    });
     if (cand) {
       balance = cand;
       used.add(cand.index);
@@ -444,6 +461,10 @@ export function applyMapping(rows: string[][], m: ColumnMapping, format: ImportF
   const st = emptyStatement(format);
   const headerCells = m.headerRow !== null ? rows[m.headerRow] : null;
   const colName = (i: number) => (headerCells?.[i] || `Column ${i + 1}`).trim();
+  const contributionColumns = contributionTypeColumns(headerCells, m);
+  // "Contribution - Employer" + "ACME PTY LTD" reads better with a dash between them.
+  const titled = m.description.length > 1 && m.description.some((i) => /title$/i.test(colName(i)));
+  const separator = titled ? ' – ' : ' ';
 
   for (let r = m.firstDataRow; r < rows.length; r++) {
     const row = rows[r];
@@ -510,10 +531,12 @@ export function applyMapping(rows: string[][], m: ColumnMapping, format: ImportF
     const description = m.description
       .map((i) => row[i] ?? '')
       .filter(Boolean)
-      .join(' ')
+      .join(separator)
       .replace(/\s+/g, ' ')
       .trim();
-    const payee = m.payee !== null && m.payee !== undefined ? row[m.payee] || null : null;
+    let payee = m.payee !== null && m.payee !== undefined ? row[m.payee] || null : null;
+    // The title says what happened; the other column says who it was with.
+    if (!payee && titled) payee = m.description.filter((i) => !/title$/i.test(colName(i))).map((i) => row[i] ?? '').filter(Boolean).join(' ') || null;
     if (!description && !payee) {
       issues.push('No description');
       confidence = lowestConfidence([confidence, 'medium']);
@@ -522,11 +545,27 @@ export function applyMapping(rows: string[][], m: ColumnMapping, format: ImportF
     let balanceCents = bal ? bal.cents : null;
     if (bal && bal.indicator === 'DR') balanceCents = -Math.abs(bal.cents);
 
-    st.transactions.push({
+    // Super fund exports: which contribution type(s) make up this row's total.
+    const parts = contributionColumns
+      .map((i) => ({ column: colName(i), amountCents: cents(row[i]) ?? 0 }))
+      .filter((p) => p.amountCents !== 0);
+    let pieces: { amountCents: number; sourceColumn: string | null }[] = [{ amountCents, sourceColumn: parts.length === 1 ? parts[0].column : null }];
+    if (parts.length > 1) {
+      if (balanceCents === null && parts.reduce((a, p) => a + p.amountCents, 0) === amountCents) {
+        // e.g. Super Guarantee and salary sacrifice paid together: one transaction for each type.
+        pieces = parts.map((p) => ({ amountCents: p.amountCents, sourceColumn: p.column }));
+      } else {
+        issues.push(`Made up of ${parts.map((p) => `${p.column} ${formatMoney(p.amountCents)}`).join(' and ')} — check the category`);
+        confidence = lowestConfidence([confidence, 'medium']);
+      }
+    }
+
+    for (const piece of pieces) st.transactions.push({
       sourceRow,
       date,
       processingDate,
-      amountCents,
+      amountCents: piece.amountCents,
+      sourceColumn: piece.sourceColumn,
       description: description || payee || '',
       payee,
       reference: m.reference !== null && m.reference !== undefined ? row[m.reference] || null : null,
@@ -543,7 +582,27 @@ export function applyMapping(rows: string[][], m: ColumnMapping, format: ImportF
   const balanceHeader = m.balance !== null && m.balance !== undefined && headerCells ? headerCells[m.balance] ?? '' : '';
   checkRunningBalances(st.transactions, H.balance.test(balanceHeader.trim()));
   finaliseStatement(st);
+  if (everyAmountIsZero(st)) {
+    st.warnings.unshift('Every amount was read as $0.00, so the wrong column was probably used for the amount. Use “Change which columns are used” to choose the amount column.');
+    st.confidence = 'low';
+  }
   return st;
+}
+
+/** True when a file produced rows but no money at all: a sign the wrong amount column was used. */
+export function everyAmountIsZero(st: Pick<ParsedStatement, 'transactions'>): boolean {
+  return st.transactions.length > 0 && st.transactions.every((t) => t.amountCents === 0);
+}
+
+/**
+ * Columns that split a contribution by type, as super funds export them. Needs at least two, so
+ * a lone "Employer" column in some other file is left alone.
+ */
+function contributionTypeColumns(headerCells: string[] | null, m: ColumnMapping): number[] {
+  if (!headerCells || m.amountMode !== 'single') return [];
+  const taken = new Set([m.date, m.processingDate, m.amount, m.balance, m.reference, m.account, m.payee, m.category, ...m.description]);
+  const found = headerCells.map((h, i) => (!taken.has(i) && isContributionTypeColumn(h) ? i : -1)).filter((i) => i >= 0);
+  return found.length >= 2 ? found : [];
 }
 
 /**

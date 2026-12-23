@@ -2,6 +2,13 @@
 
 Releases are on the [GitHub releases page](https://github.com/BearyNatural/claude/releases) (tags `finance_app-v<version>-build<n>`, marked as pre-releases while Geranium is at 0.x).
 
+## 0.9.3 — 23 December 2026
+
+- **Fixed: super fund transaction exports (CSV) imported as $0.00.** Geranium did not recognise a "Total Amount" column and picked two columns of zeros instead, leaving out fee and tax rows. It now reads the total, and every row is imported.
+- **Full details on each row.** Files with a Title and a Description column now use both, e.g. "Contribution - Employer – EXAMPLE PTY LTD", and the employer is recorded as the payee. Super rows are categorised from the title and from the contribution columns (Super Guarantee, employer additional, salary sacrifice, member additional). A payment that covers several types becomes one transaction for each.
+- **Columns of zeros are never used as the amount.** If every amount in a file reads as $0.00, Geranium says so and asks which column to use, never reports the file as reconciled, and does not record a $0.00 balance. A saved column layout that reads that way is ignored.
+- Geranium asks before using an amount column that is blank on many rows, and no longer treats an unrelated number column as the balance.
+
 ## 0.9.2 — 21 December 2026
 
 - **Every approved transaction now has a category.** A transaction can't be approved in the Review inbox until you choose one. Transfers between your own accounts go under Transfers, and a split transaction needs a category for each part. *Approve selected* approves the ones that have a category and leaves the rest. Imports with no category always wait in the inbox, even with the other review checks switched off. Adding a transaction by hand needs a category if Geranium can't suggest one.

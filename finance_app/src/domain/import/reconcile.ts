@@ -39,7 +39,8 @@ export function reconcile(input: ReconcileInput): ReconciliationResult {
 
   // A running balance column can stand in for printed opening/closing balances.
   let fromRunningBalance = false;
-  if ((opening === null || closing === null) && txs.length && txs.every((t) => t.balanceCents != null)) {
+  // (Not when every amount is $0.00: that agrees with anything and proves nothing.)
+  if ((opening === null || closing === null) && txs.some((t) => t.amountCents !== 0) && txs.every((t) => t.balanceCents != null)) {
     const sorted = txs.map((t, i) => ({ t, i }));
     const first = sorted[0].t;
     const last = sorted[sorted.length - 1].t;

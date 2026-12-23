@@ -5,7 +5,7 @@ import { sha256 } from '../crypto/crypto';
 import { extractPdfText } from '../import/pdfExtract';
 import { ISODate, addDays } from '../../domain/dates';
 import { isLiability, AccountType } from '../../domain/accounts';
-import { ColumnKind, ColumnMapping, applyMapping, detectMapping, mappingFromKinds, mappingKinds, readDelimited } from '../../domain/import/csv';
+import { ColumnKind, ColumnMapping, applyMapping, detectMapping, everyAmountIsZero, mappingFromKinds, mappingKinds, readDelimited } from '../../domain/import/csv';
 import { DateFormat } from '../../domain/import/dateFormats';
 import { isOfx, parseOfx } from '../../domain/import/ofx';
 import { isQif, parseQif } from '../../domain/import/qif';
@@ -148,7 +148,9 @@ function summarise(ctx: Ctx, s: Session): ImportSession {
 function useTable(ctx: Ctx, s: Session, rows: string[][]) {
   s.rows = rows;
   s.detection = detectMapping(rows);
-  const profile = findProfile(ctx, s.detection.signature, s.format);
+  let profile = findProfile(ctx, s.detection.signature, s.format);
+  // A saved layout that reads every amount as $0.00 points at the wrong column: work it out afresh.
+  if (profile?.mapping && everyAmountIsZero(applyMapping(rows, profile.mapping, s.format))) profile = null;
   s.statements = [];
   if (profile?.mapping) {
     s.profileId = profile.id;
@@ -161,6 +163,7 @@ function useTable(ctx: Ctx, s: Session, rows: string[][]) {
     s.needsMapping = !s.mapping || s.detection.questions.length > 0;
   }
   if (s.mapping) s.statements = [applyMapping(rows, s.mapping, s.format)];
+  if (s.statements.some(everyAmountIsZero)) s.needsMapping = true;
 }
 
 /** Read a chosen file and work out what it contains. Nothing is saved yet. */
@@ -482,7 +485,7 @@ export function commitImport(ctx: Ctx, input: CommitInput): CommitResult {
     if (rec.closingCents !== null && st.periodEnd) {
       addBalance(ctx, input.accountId, st.periodEnd, rec.closingCents, 'imported', rec.status === 'reconciled' ? 'Statement closing balance (reconciled)' : 'Statement closing balance', importId);
     } else {
-      const last = [...included].reverse().find((t) => t.balanceCents != null);
+      const last = everyAmountIsZero({ transactions: included }) ? undefined : [...included].reverse().find((t) => t.balanceCents != null);
       if (last) addBalance(ctx, input.accountId, last.date, last.balanceCents as number, 'imported', 'Running balance on the last imported row', importId);
     }
     ctx.db.run('UPDATE imports SET added_count = ?, staged_count = ?, duplicate_count = ? WHERE id = ?', [added, staged, skipped, importId]);

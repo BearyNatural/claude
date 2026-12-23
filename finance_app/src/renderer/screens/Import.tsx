@@ -185,7 +185,7 @@ function Review({ session, index, initialAccountId, onDone, onCancel, onBack }: 
               { key: 'conf', header: 'Confidence', render: (r) => r.duplicate.status === 'duplicate' ? <Badge>Already imported</Badge> : r.duplicate.status === 'possible-duplicate' ? <Badge kind="warn">Possible duplicate</Badge> : r.confidence === 'high' ? <Badge kind="ok"><Icon name="check" size={12} />High</Badge> : <Badge kind="warn">Review</Badge> },
               { key: 'c', header: 'Category', render: (r) => (
                 <div style={{ minWidth: 190 }}>
-                  <CategorySelect label="" value={edits[r.index]?.categoryId !== undefined ? edits[r.index].categoryId! : r.suggestedCategoryId} onChange={(v) => setEdits({ ...edits, [r.index]: { ...edits[r.index], categoryId: v } })} />
+                  <CategorySelect label="" noneLabel="Choose a category…" value={edits[r.index]?.categoryId !== undefined ? edits[r.index].categoryId! : r.suggestedCategoryId} onChange={(v) => setEdits({ ...edits, [r.index]: { ...edits[r.index], categoryId: v } })} />
                   <div className="small muted" title={r.categoryExplanation}>{r.categoryConfidence === 'low' ? 'No confident match' : r.categoryConfidence === 'medium' ? 'Suggested' : 'From your rule'}</div>
                 </div>) },
               { key: 'e', header: '', render: (r) => <button className="btn btn-ghost btn-sm" onClick={() => setEditing(r)}>Correct</button> },

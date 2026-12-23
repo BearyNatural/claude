@@ -18,12 +18,25 @@ const COLUMN_RULES: [RegExp, string, string][] = [
   [/employer\s*(additional|voluntary|extra)|salary\s*sacrifice/i, 'super.employer-additional', 'Employer additional / salary sacrifice'],
   [/employer|\bSG\b|super(annuation)?\s*guarantee/i, 'super.employer-sg', 'Employer (Super Guarantee)'],
   [/(member|personal)\s*(before[\s-]*tax|concessional|deductible)|before[\s-]*tax/i, 'super.personal-before-tax', 'Member before-tax'],
-  [/(member|personal)\s*(after[\s-]*tax|non[\s-]*concessional)|after[\s-]*tax|non[\s-]*concessional/i, 'super.personal-after-tax', 'Member after-tax'],
+  [/(member|personal)\s*(after[\s-]*tax|non[\s-]*concessional|additional|voluntary)|after[\s-]*tax|non[\s-]*concessional/i, 'super.personal-after-tax', 'Member after-tax'],
   [/government|co[\s-]*contribution|LISTO|low\s*income/i, 'super.government', 'Government contribution'],
 ];
 
+/**
+ * Is this the heading of a column that splits contributions by type ("SG Contributions",
+ * "Salary sacrifice")? Such a column explains the row's total; it is not the total itself.
+ */
+export function isContributionTypeColumn(heading: string): boolean {
+  return !/\bfees?\b|\btaxes\b/i.test(heading) && COLUMN_RULES.some(([re]) => re.test(heading));
+}
+
 // Order matters: "Tax benefit – Flat administration fees" is tax, not a fee.
 const DESCRIPTION_RULES: [RegExp, string, string][] = [
+  // "Contribution - Employer – ACME INSURANCE PTY LTD": the title decides, not the employer's name.
+  [/^contributions?\s*[-–:]\s*(employer\s*(additional|voluntary)|salary\s*sacrifice)/i, 'super.employer-additional', 'employer additional / salary sacrifice'],
+  [/^contributions?\s*[-–:]\s*(employer|SG)\b/i, 'super.employer-sg', 'employer contribution'],
+  [/^contributions?\s*[-–:]\s*(government|co[\s-]*contribution)/i, 'super.government', 'government contribution'],
+  [/^contributions?\s*[-–:]\s*(personal|member|voluntary)/i, 'super.personal-after-tax', 'personal contribution'],
   [/\btax\b|tax\s*benefit|\bLISTO\b|division\s*293/i, 'super.tax', 'tax in the fund'],
   [/investment\s*(return|earning)s?|\bearnings\b|net\s*return|crediting\s*rate|interest\s*(credited|earned)/i, 'super.returns', 'investment returns'],
   [/insurance|premium|\bTPD\b|death\s*cover|income\s*protection|life\s*cover/i, 'super.insurance', 'insurance'],
