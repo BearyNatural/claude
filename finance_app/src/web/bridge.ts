@@ -12,7 +12,6 @@ import type { ApiResult } from '../main/api';
 /** Requests that start by asking for a file, and the file types each accepts. */
 const FILE_METHODS: Record<string, string> = {
   'imports.chooseFile': '.csv,.txt,.ofx,.qfx,.qif,.xlsx,.xls,.pdf',
-  'investments.chooseTradesCsv': '.csv,.txt',
   'documents.attach': '.pdf,.png,.jpg,.jpeg,.heic,.webp,.csv,.txt,.xlsx,.xls,.docx,.doc,.ofx,.qfx,.qif',
   'backup.choose': '.geranium-backup,.pbbackup',
   'payslips.readFile': '.pdf',

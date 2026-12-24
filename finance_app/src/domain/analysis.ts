@@ -81,20 +81,26 @@ export function periodTotals(txs: AnalysisTx[], range: DateRange, cats: Category
   let expense = 0;
   let savings = 0;
   let count = 0;
+  /** Savings and investment accounts: money transferred in or out, and money spent on investments there. */
+  const within = new Map<string, { moved: number; invested: number }>();
+  const at = (id: string) => within.get(id) ?? within.set(id, { moved: 0, invested: 0 }).get(id)!;
   for (const tx of txs) {
     if (!inRange(tx.date, range)) continue;
     count++;
     if (tx.isTransfer) {
-      if (savingsAccountIds.has(tx.accountId)) savings += tx.amountCents;
+      if (savingsAccountIds.has(tx.accountId)) at(tx.accountId).moved += tx.amountCents;
       continue;
     }
     for (const a of allocations(tx)) {
       const kind = kindOf(a.categoryId, cats, a.amountCents);
       if (kind === 'income') income += a.amountCents;
       else if (kind === 'expense') expense -= a.amountCents;
+      else if (kind === 'investment' && savingsAccountIds.has(tx.accountId)) at(tx.accountId).invested -= a.amountCents;
       else if (kind === 'savings' || kind === 'investment') savings -= a.amountCents;
     }
   }
+  // Money moved to a broker's cash account and then used to buy shares is one saving, not two.
+  for (const { moved, invested } of within.values()) savings += moved < 0 ? moved : Math.max(moved, invested);
   return { incomeCents: income, expenseCents: expense, savingsCents: savings, netCashFlowCents: income - expense, transactionCount: count };
 }
 

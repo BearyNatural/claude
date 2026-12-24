@@ -81,6 +81,9 @@ const FOOTER = /^(total|totals|closing balance|opening balance|balance brought f
 
 const INDICATOR_VALUES = /^(dr|cr|d|c|debit|credit|db)$/i;
 
+/** A heading without its currency: "Debit $", "Balance ($)" and "Amount AUD" are Debit, Balance and Amount. */
+const heading = (h: string) => h.trim().replace(/\s*[([]?\s*(AUD|AU?\$|\$)\s*[)\]]?$/i, '').trim() || h.trim();
+
 /* ------------------------------ column profiling ------------------------------ */
 
 interface ColumnProfile {
@@ -150,20 +153,24 @@ export function findHeaderRow(rows: string[][]): { headerRow: number | null; fir
   return { headerRow: rows.length > 1 ? 0 : null, firstDataRow: rows.length > 1 ? 1 : 0 };
 }
 
-/** Fraction of consecutive rows where balance changes by exactly the amount (either row order). */
+/**
+ * Fraction of consecutive rows where balance changes by exactly the amount (either row order).
+ * Rows of $0.00 are not counted: a number that never changes, such as an account number, agrees with them.
+ */
 export function runningBalanceScore(amounts: (number | null)[], balances: (number | null)[]): { score: number; order: 'ascending' | 'descending' } {
   let asc = 0;
   let desc = 0;
-  let pairs = 0;
+  let ascPairs = 0;
+  let descPairs = 0;
   for (let i = 1; i < amounts.length; i++) {
     const a0 = amounts[i - 1], a1 = amounts[i], b0 = balances[i - 1], b1 = balances[i];
     if (a0 === null || a1 === null || b0 === null || b1 === null) continue;
-    pairs++;
-    if (b1 - b0 === a1) asc++;
-    if (b0 - b1 === a0) desc++;
+    if (a1 !== 0) { ascPairs++; if (b1 - b0 === a1) asc++; }
+    if (a0 !== 0) { descPairs++; if (b0 - b1 === a0) desc++; }
   }
-  if (pairs === 0) return { score: 0, order: 'ascending' };
-  return asc >= desc ? { score: asc / pairs, order: 'ascending' } : { score: desc / pairs, order: 'descending' };
+  const up = ascPairs ? asc / ascPairs : 0;
+  const down = descPairs ? desc / descPairs : 0;
+  return up >= down ? { score: up, order: 'ascending' } : { score: down, order: 'descending' };
 }
 
 function cents(v: string | undefined): number | null {
@@ -191,7 +198,7 @@ export function detectMapping(rows: string[][]): MappingDetection {
   const profiles = profileColumns(sample, headers);
   const used = new Set<number>();
   const byHeader = (re: RegExp, filter: (p: ColumnProfile) => boolean = () => true) =>
-    headerCells ? profiles.find((p) => !used.has(p.index) && re.test(p.header.trim()) && filter(p)) : undefined;
+    headerCells ? profiles.find((p) => !used.has(p.index) && (re.test(p.header.trim()) || re.test(heading(p.header))) && filter(p)) : undefined;
 
   const fieldConf: Confidence[] = [];
 
@@ -222,7 +229,9 @@ export function detectMapping(rows: string[][]): MappingDetection {
   }
 
   // Amount columns.
-  const numericCols = profiles.filter((p) => !used.has(p.index) && p.numericRate >= 0.6 && p.textRate < 0.2);
+  // Account, receipt and other identifying numbers are never money.
+  const isIdentifier = (p: ColumnProfile) => !!headerCells && (H.account.test(p.header) || H.reference.test(p.header) || /\b(number|no\.?|id|code|#)$/i.test(p.header));
+  const numericCols = profiles.filter((p) => !used.has(p.index) && p.numericRate >= 0.6 && p.textRate < 0.2 && !isIdentifier(p));
   // Mostly-empty numeric columns are typical of separate debit/credit columns.
   const numericOrSparse = profiles.filter((p) => !used.has(p.index) && p.textRate < 0.2 && p.nonEmpty > 0 && p.numericRate >= 0.9);
   let debit = byHeader(H.debit, (p) => p.textRate < 0.2);
@@ -234,6 +243,22 @@ export function detectMapping(rows: string[][]): MappingDetection {
 
   let amountMode: AmountMode = 'single';
   let positiveIsCredit = true;
+
+  if (!amount && !(debit && credit)) {
+    // Whatever they are called: two columns where each row fills one or the other, and the balance
+    // falls by the first and rises by the second, are money out and money in.
+    const partial = numericOrSparse.filter((p) => p.nonEmpty < sample.length);
+    const full = profiles.filter((p) => !used.has(p.index) && p.numericRate >= 0.9 && p.nonEmpty >= sample.length * 0.9);
+    const columns = partial.flatMap((a) => partial.filter((b) => b !== a).map((b) => [a, b]));
+    const pair = columns.find(([a, b]) => {
+      const filled = sample.map((r) => [cents(r[a.index]), cents(r[b.index])]);
+      const one = filled.filter(([x, y]) => (x === null) !== (y === null)).length;
+      if (one < 3 || one < sample.length / 2 || filled.some(([x, y]) => x && y)) return false;
+      const moved = filled.map(([x, y]) => (x === null && y === null ? null : Math.abs(y ?? 0) - Math.abs(x ?? 0)));
+      return full.some((c) => runningBalanceScore(moved, sample.map((r) => cents(r[c.index]))).score >= 0.9);
+    });
+    if (pair) [debit, credit] = pair;
+  }
 
   if (debit && credit && !amount) {
     amountMode = 'debit-credit';
@@ -524,6 +549,14 @@ export function applyMapping(rows: string[][], m: ColumnMapping, format: ImportF
       }
     }
     if (amountCents === null) {
+      // "Opening balance" and "Closing balance" printed as rows of their own.
+      const label = m.description.map((i) => row[i] ?? '').join(' ').trim().match(/^(opening|closing) balance$/i)?.[1].toLowerCase();
+      const printed = label && m.balance !== null && m.balance !== undefined ? cents(row[m.balance]) : null;
+      if (printed !== null) {
+        if (label === 'opening') st.openingBalanceCents ??= printed;
+        else st.closingBalanceCents = printed;
+        continue;
+      }
       st.rejectedRows.push({ sourceRow, reason: 'No amount could be read on this row', raw: rawText });
       continue;
     }
@@ -580,7 +613,7 @@ export function applyMapping(rows: string[][], m: ColumnMapping, format: ImportF
   }
 
   const balanceHeader = m.balance !== null && m.balance !== undefined && headerCells ? headerCells[m.balance] ?? '' : '';
-  checkRunningBalances(st.transactions, H.balance.test(balanceHeader.trim()));
+  checkRunningBalances(st.transactions, H.balance.test(heading(balanceHeader)));
   finaliseStatement(st);
   if (everyAmountIsZero(st)) {
     st.warnings.unshift('Every amount was read as $0.00, so the wrong column was probably used for the amount. Use “Change which columns are used” to choose the amount column.');

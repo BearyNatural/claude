@@ -16,7 +16,7 @@ Geranium reads statement files you download from your bank, card provider, broke
 | **Employee share scheme statement PDF** | Works, with review (Tax › Deductions & other records) | The ATO-format statement (NAT 75282): labels D, E, F and C, the income year and employer. The TFN on it is not read |
 | **PDF (scanned image)** | Not supported | Detected and explained; no data is invented (no OCR in this version) |
 | **Password-protected PDF** | Not supported | Detected; save an unprotected copy or use a CSV/OFX export |
-| **Broker trade CSV** | Works (Investments › Import broker CSV) | Buys/sells with quantity, price and brokerage; previewed before saving |
+| **Broker trades (CSV, XLS/XLSX)** | Works | Trade history or confirmations: purchases and sales, split into shares, brokerage and GST, and recorded under Investments |
 
 Files larger than 50 MB are refused (export a shorter date range instead).
 
@@ -24,7 +24,7 @@ Files larger than 50 MB are refused (export a shorter date range instead).
 
 **Reading.** Text is decoded as UTF-8, falling back to Windows-1252 for older exports; a byte-order mark is ignored. Delimiters (comma, semicolon, tab, pipe) and quoting are handled by PapaParse. Empty lines and footer rows ("Total", "Opening/Closing balance", "End of statement", "Page n") are skipped.
 
-**Detecting columns.** Geranium finds the header row (or recognises that there is none) and assigns each column a role: date, processing/posting date, description (one or more columns joined), amount, debit, credit, CR/DR indicator, balance, reference, account, payee, category, or ignore. Header keywords are matched first; otherwise the content decides (dates, money, text). A **running balance** column is recognised when balance changes match the amounts row by row, in either sort order.
+**Detecting columns.** Geranium finds the header row (or recognises that there is none) and assigns each column a role: date, processing/posting date, description (one or more columns joined), amount, debit, credit, CR/DR indicator, balance, reference, account, payee, category, or ignore. Header keywords are matched first; otherwise the content decides (dates, money, text). A **running balance** column is recognised when balance changes match the amounts row by row, in either sort order. Account, receipt and other identifying numbers are never used as an amount or a balance, and a number that never changes is not a running balance. A currency in a heading ("Debit $", "Balance (AUD)") is ignored. Where the headings don't say which column is money out, the running balance decides. Rows labelled "Opening balance" and "Closing balance" give the statement's balances.
 
 **Amounts.** Three layouts are supported:
 - one amount column (the sign convention is detected, or asked about: "positive numbers are money in?"),
@@ -69,6 +69,21 @@ These statements also showed some layouts that are now read correctly everywhere
 **Super fund transaction exports (CSV)** are read the same way: the *Total Amount* column is the amount, *Title* and *Description* together describe the row, and the contribution columns (*SG Contributions*, *Employer additional*, *Salary sacrifice*, *Member additional*) decide the category. These exports usually leave out investment returns and balances, so add your fund's current balance in **Accounts** after importing.
 
 **Known PDF limitations:** layouts very different from a date-led table (for example summaries with amounts in sentences, or several transactions per line) may produce few or no rows — Geranium says so rather than guessing; scanned statements are not read; foreign-currency details (original amount, conversion fees on separate lines) are not recognised as such and need checking in review; statements where the printed balance column is missing cannot be verified row by row (reconciliation then relies on opening/closing totals only).
+
+## Share trades from a broker
+
+A file with a security code, a buy/sell column, units and a price (or total) is read as a list of trades, not as a bank statement. There are no opening or closing balances to check.
+
+- **Each trade is split into its parts:** shares (units × price), brokerage and other fees, GST, and the total. A purchase costs shares + fees; a sale pays shares − fees. Brokers often print a rounded average price, so the price is worked back from the trade's total and keeps fractions of a cent.
+- **Totals:** purchases, sales, purchases less sales, brokerage and GST.
+- **Where they go:** Investments, for holdings, cost base and capital gains. They are not added as transactions, because the money leaving or reaching your bank is already on the bank statement.
+- **Importing again:** a trade already recorded is recognised by its confirmation number, or by its date, units and price where the file has none. Two identical purchases on one day are both kept.
+- **Left out, with the reason shown:** cancelled trades and the row that cancels them, trades not in Australian dollars, and rows whose total doesn't match units × price.
+- **Not in these files:** shares from dividend reinvestment, share splits, takeovers and current prices. Record those on the Investments screen.
+
+An import can be undone from the import history.
+
+**The broker's cash account** is a separate file, and is imported as ordinary transactions into an account of type *Brokerage cash account*. Rows such as "Bght 400 XYZ @ 2.0000 AUD 1001" are matched to the recorded trade by the confirmation number, or by code, units, amount and date (within 10 days) when there is none. The match is worked out each time it is shown, so the files can be imported in either order.
 
 ## Payslips and employee share scheme statements
 

@@ -53,7 +53,7 @@ Full detail: [IMPORT_FORMATS.md](IMPORT_FORMATS.md).
 | **QIF** (bank, cash, card, other asset/liability) | Split lines become hints only; investment QIF refused |
 | **XLSX/XLS** | Formulas read as cached values; each sheet chosen separately |
 | **Text-based PDF statements** (period, balances, running-balance checks, card statements as liabilities) | Layout-dependent; unusual layouts may produce few rows; every PDF row goes to review by default |
-| **Broker trade CSV** | Buys and sells only |
+| **Broker trades** (CSV, XLSX) | Buys and sells in Australian dollars only |
 | Not supported | **Scanned PDFs (no OCR)**, password-protected PDFs, direct bank feeds (by design) |
 
 Every import shows a review screen with duplicates (FITID or scored evidence — never amount alone), statement reconciliation, rejected rows and coverage; uncertain rows wait in the Review inbox; imports can be undone.
@@ -96,7 +96,7 @@ Limitations: no invoicing, accounts receivable/payable, payroll or PAYG withhold
 
 ## Investment/super support
 
-Works: securities, buy/sell trades with brokerage, broker CSV import with preview, prices entered by the user with dates, holdings value and unrealised difference, dividends with franked/unfranked amounts and franking credits from statements, investment income by financial year, CGT events and estimates; super statement balances, contributions by type, fees, insurance, earnings, comparison with contribution caps, balance history, and a projection calculator.
+Works: securities, buy/sell trades with brokerage, broker trade import (CSV/XLSX) that splits out brokerage and GST, prices entered by the user with dates, holdings value and unrealised difference, dividends with franked/unfranked amounts and franking credits from statements, investment income by financial year, CGT events and estimates; super statement balances, contributions by type, fees, insurance, earnings, comparison with contribution caps, balance history, and a projection calculator.
 
 Does not work (yet): automatic price feeds (deliberately — no network); corporate actions such as splits, consolidations, DRP parcels and returns of capital (record them as trades); foreign shares and currencies; managed funds' tax statements (AMIT components); carry-forward concessional cap and bring-forward calculations; retirement income streams; fund comparisons (Geranium never recommends funds or investments).
 

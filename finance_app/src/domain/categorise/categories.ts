@@ -159,6 +159,7 @@ export const DEFAULT_CATEGORIES: CategorySeed[] = [
   ] },
   { key: 'investments', name: 'Investments', kind: 'investment', children: [
     { key: 'investments.shares', name: 'Share & fund purchases', kind: 'investment' },
+    { key: 'investments.sales', name: 'Share & fund sales', kind: 'investment' },
     { key: 'investments.super', name: 'Personal super contributions', kind: 'investment' },
   ] },
   { key: 'income', name: 'Income', kind: 'income', children: [

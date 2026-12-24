@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { api, useApi, useAction } from '../lib/api';
 import { useApp } from '../lib/app';
-import { Badge, Callout, Card, Checkbox, DataTable, DateField, DateText, Dialog, ErrorText, Explain, Loading, Money, MoneyField, NumberField, Page, SelectField, Stat, Tabs, TextField } from '../components/ui';
+import { tradeValueCents } from '@domain/investments';
+import { Badge, Callout, Card, Checkbox, DataTable, DateField, DateText, Dialog, ErrorText, Explain, Loading, Money, MoneyField, NumberField, Page, SelectField, Stat, Tabs, TextField, UnitPrice } from '../components/ui';
 import { AccountSelect, todayLocal } from '../components/pickers';
 import { financialYearOf, fyDisplay, previousFy } from '@domain/dates';
 import type { ApiOutput } from '../../main/api';
@@ -54,54 +55,29 @@ function DividendForm({ ov, onClose }: { ov: Overview; onClose: () => void }) {
   );
 }
 
-function BrokerImport({ onClose }: { onClose: () => void }) {
-  const { toast } = useApp();
-  const [preview, setPreview] = useState<ApiOutput<'investments.chooseTradesCsv'>>(null);
-  const [accountId, setAccount] = useState<string | null>(null);
-  const choose = useAction(async () => setPreview(await api('investments.chooseTradesCsv')));
-  const ok = preview?.rows.filter((r) => !r.problems.length && r.date && r.type) ?? [];
-  const commit = useAction(async () => { const r = await api('investments.commitTrades', { rows: ok.map((r) => ({ date: r.date!, code: r.code, type: r.type!, quantity: r.quantity, unitPriceCents: r.unitPriceCents, brokerageCents: r.brokerageCents })), accountId }); toast(`${r.added} trade(s) imported${r.skipped ? `, ${r.skipped} already recorded` : ''}.`, 'success'); onClose(); });
-  return (
-    <Dialog title="Import broker trade history" wide onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button>{preview && <button className="btn btn-primary" disabled={!ok.length} onClick={() => commit.run()}>Import {ok.length} trade(s)</button>}</>}>
-      <div className="stack">
-        <p className="small">A CSV with columns like Date, Code, Type (Buy/Sell), Quantity, Price and Brokerage.</p>
-        <div className="row"><button className="btn" onClick={() => choose.run()}>Choose CSV…</button><AccountSelect label="Broker account (optional)" value={accountId} onChange={setAccount} allowNone types={['brokerage', 'brokerage-cash']} /></div>
-        <ErrorText error={choose.error ?? commit.error} />
-        {preview && (
-          <DataTable rows={preview.rows} rowKey={(r) => String(r.row)} maxHeight={360} columns={[
-            { key: 'r', header: 'Row', render: (r) => r.row },
-            { key: 'd', header: 'Date', render: (r) => <DateText date={r.date} /> },
-            { key: 'c', header: 'Code', render: (r) => r.code },
-            { key: 't', header: 'Type', render: (r) => r.type ?? '?' },
-            { key: 'q', header: 'Units', num: true, render: (r) => r.quantity },
-            { key: 'p', header: 'Price', num: true, render: (r) => <Money cents={r.unitPriceCents} /> },
-            { key: 'b', header: 'Brokerage', num: true, render: (r) => <Money cents={r.brokerageCents} /> },
-            { key: 'x', header: '', render: (r) => (r.problems.length ? <Badge kind="warn">Skipped: {r.problems.join(', ')}</Badge> : <Badge kind="ok">OK</Badge>) },
-          ]} />
-        )}
-      </div>
-    </Dialog>
-  );
-}
-
 export function Investments() {
+  const { navigate } = useApp();
   const current = financialYearOf(todayLocal());
   const [fy, setFy] = useState(current);
   const q = useApi('investments.overview', { fy }, [fy]);
   const [tab, setTab] = useState<'holdings' | 'trades' | 'dividends' | 'cgt'>('holdings');
-  const [dialog, setDialog] = useState<'trade' | 'dividend' | 'import' | 'value' | null>(null);
+  const [dialog, setDialog] = useState<'trade' | 'dividend' | 'value' | null>(null);
   const [val, setVal] = useState({ securityId: '', date: todayLocal() as string | null, price: null as number | null });
   if (!q.data) return <Loading />;
   const ov = q.data;
   const code = new Map(ov.securities.map((s) => [s.id, s.code]));
   const totalValue = ov.holdings.reduce((a, h) => a + (h.valueCents ?? 0), 0);
+  const priced = ov.holdings.filter((h) => h.valueCents !== null).length;
+  const totalCost = ov.holdings.reduce((a, h) => a + (h.costBaseCents ?? 0), 0);
+  const matched = ov.trades.filter((t) => ov.payments[t.id]).length;
+  const traded = (type: 'buy' | 'sell') => ov.trades.filter((t) => t.type === type && !t.costUnknown).reduce((a, t) => a + tradeValueCents(t), 0);
   return (
     <Page title="Investments" intro={ov.note}
-      actions={<><SelectField label="Financial year" value={fy} onChange={setFy} options={[current, previousFy(current), previousFy(previousFy(current))].map((y) => ({ value: y, label: `FY ${fyDisplay(y)}` }))} /><button className="btn" onClick={() => setDialog('import')}>Import broker CSV</button><button className="btn btn-primary" onClick={() => setDialog('trade')}>Record trade</button></>}>
+      actions={<><SelectField label="Financial year" value={fy} onChange={setFy} options={[current, previousFy(current), previousFy(previousFy(current))].map((y) => ({ value: y, label: `FY ${fyDisplay(y)}` }))} /><button className="btn" onClick={() => navigate('import')}>Import broker trades</button><button className="btn btn-primary" onClick={() => setDialog('trade')}>Record trade</button></>}>
       <Card>
         <div className="grid grid-4">
-          <Stat label="Holdings" value={ov.holdings.length} />
-          <Stat label="Value (your prices)" value={<Money cents={totalValue} />} note="Using prices you entered, with their dates" />
+          <Stat label="Holdings" value={ov.holdings.length} note={totalCost > 0 ? <>Cost <Money cents={totalCost} />, including fees</> : undefined} />
+          <Stat label="Value (your prices)" value={priced ? <Money cents={totalValue} /> : '—'} note={priced === ov.holdings.length ? 'Using prices you entered, with their dates' : `${ov.holdings.length - priced} of ${ov.holdings.length} have no price entered`} />
           <Stat label={`Dividends FY ${fyDisplay(fy)}`} value={<Money cents={ov.dividendTotals.cashCents} />} />
           <Stat label="Franking credits" value={<Money cents={ov.dividendTotals.frankingCreditsCents} />} note="From dividend statements only" />
         </div>
@@ -109,8 +85,8 @@ export function Investments() {
       <Tabs label="Section" value={tab} onChange={setTab} tabs={[{ value: 'holdings', label: 'Holdings' }, { value: 'trades', label: 'Trades' }, { value: 'dividends', label: 'Dividends' }, { value: 'cgt', label: 'Capital gains' }]} />
       {tab === 'holdings' && (
         <Card actions={<button className="btn btn-sm" disabled={!ov.securities.length} onClick={() => { setVal({ ...val, securityId: ov.securities[0]?.id ?? '' }); setDialog('value'); }}>Enter a price</button>}>
-          <DataTable rows={ov.holdings} rowKey={(h) => h.security.id} empty={<p className="muted">No holdings. Record trades or import broker history.</p>} columns={[
-            { key: 'c', header: 'Security', render: (h) => <span><strong>{h.security.code}</strong> <span className="muted small">{h.security.name}</span></span> },
+          <DataTable rows={ov.holdings} rowKey={(h) => h.security.id} empty={<p className="muted">No holdings. Record trades or import them from your broker.</p>} columns={[
+            { key: 'c', header: 'Security', render: (h) => <span><strong>{h.security.code}</strong>{h.security.name !== h.security.code && <> <span className="muted small">{h.security.name}</span></>}</span> },
             { key: 'u', header: 'Units', num: true, render: (h) => h.quantity.toLocaleString('en-AU') },
             { key: 'b', header: 'Cost base', num: true, render: (h) => (h.costBaseCents === null ? <Badge kind="warn">Unknown</Badge> : <Money cents={h.costBaseCents} />) },
             { key: 'v', header: 'Value', num: true, render: (h) => (h.valueCents === null ? '—' : <span><Money cents={h.valueCents} /><div className="muted small">price as at <DateText date={h.valuationDate} /></div></span>) },
@@ -120,15 +96,21 @@ export function Investments() {
       )}
       {tab === 'trades' && (
         <Card>
-          <DataTable rows={[...ov.trades].reverse()} rowKey={(t) => t.id} empty={<p className="muted">No trades recorded.</p>} columns={[
+          <DataTable rows={[...ov.trades].reverse()} maxHeight={560} rowKey={(t) => t.id} empty={<p className="muted">No trades recorded.</p>} columns={[
             { key: 'd', header: 'Date', render: (t) => <DateText date={t.date} /> },
             { key: 'c', header: 'Code', render: (t) => code.get(t.securityId) },
             { key: 't', header: 'Trade', render: (t) => (t.type === 'buy' ? 'Buy' : 'Sell') },
-            { key: 'q', header: 'Units', num: true, render: (t) => t.quantity },
-            { key: 'p', header: 'Price', num: true, render: (t) => (t.costUnknown ? <Badge kind="warn">Cost unknown</Badge> : <Money cents={Math.round(t.unitPriceCents)} />) },
-            { key: 'b', header: 'Brokerage', num: true, render: (t) => <Money cents={t.brokerageCents} /> },
+            { key: 'q', header: 'Units', num: true, render: (t) => t.quantity.toLocaleString('en-AU') },
+            { key: 'p', header: 'Price', num: true, render: (t) => (t.costUnknown ? <Badge kind="warn">Cost unknown</Badge> : <UnitPrice cents={t.unitPriceCents} />) },
+            { key: 'v', header: 'Shares', num: true, render: (t) => (t.costUnknown ? '—' : <Money cents={Math.round(t.quantity * t.unitPriceCents)} />) },
+            { key: 'b', header: 'Brokerage', num: true, render: (t) => <Money cents={t.brokerageCents - (t.gstCents ?? 0)} /> },
+            { key: 'g', header: 'GST', num: true, render: (t) => (t.gstCents ? <Money cents={t.gstCents} /> : '—') },
+            { key: 'w', header: 'Total', num: true, render: (t) => (t.costUnknown ? '—' : <span><Money cents={tradeValueCents(t)} /><div className="muted small">{t.type === 'buy' ? 'paid' : 'received'}{ov.payments[t.id] && <> <DateText date={ov.payments[t.id].date} /></>}</div></span>) },
             { key: 'x', header: '', render: (t) => <button className="btn btn-ghost btn-sm" onClick={() => api('investments.deleteTrade', { id: t.id })}>Delete</button> },
           ]} />
+          {ov.trades.length > 0 && <p className="small muted" style={{ margin: '8px 0 0' }}>Purchases <Money cents={traded('buy')} /> less sales <Money cents={traded('sell')} /> = <strong><Money cents={traded('buy') - traded('sell')} /></strong> invested, fees included.</p>}
+          {matched > 0 && <p className="small muted" style={{ margin: '4px 0 0' }}>{matched} of {ov.trades.length} trades are matched to the payment on your cash account. The date under each total is when the money moved.</p>}
+          {ov.notRecorded > 0 && <Callout kind="warn">{ov.notRecorded} share purchase{ov.notRecorded === 1 ? ' or sale' : 's or sales'} on your cash account {ov.notRecorded === 1 ? 'has' : 'have'} no trade here. Import your broker’s trade history or confirmations for those dates.</Callout>}
         </Card>
       )}
       {tab === 'dividends' && (
@@ -170,7 +152,6 @@ export function Investments() {
       )}
       {dialog === 'trade' && <TradeForm ov={ov} onClose={() => setDialog(null)} />}
       {dialog === 'dividend' && <DividendForm ov={ov} onClose={() => setDialog(null)} />}
-      {dialog === 'import' && <BrokerImport onClose={() => setDialog(null)} />}
       {dialog === 'value' && (
         <Dialog title="Enter a price" onClose={() => setDialog(null)} footer={<><button className="btn" onClick={() => setDialog(null)}>Cancel</button><button className="btn btn-primary" disabled={!val.price || !val.date} onClick={async () => { await api('investments.saveValuation', { securityId: val.securityId, date: val.date!, unitPriceCents: val.price! }); setDialog(null); }}>Save</button></>}>
           <div className="form-grid">

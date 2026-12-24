@@ -66,6 +66,7 @@ describe('CSV import', () => {
       '01/08/2026,Opening balance,,,6510.00',
       '02/08/2026,WOOLWORTHS 1234,126.43,,6383.57',
       '03/08/2026,PAYROLL EXAMPLE,,"4,102.17",10485.74',
+      '04/08/2026,CARD CHECK,,,10485.74',
       'Total,,126.43,4102.17,',
     ].join('\r\n');
     const rows = readDelimited(csv);
@@ -74,9 +75,12 @@ describe('CSV import', () => {
     expect(m.amountMode).toBe('debit-credit');
     expect(rows[m.headerRow!][0]).toBe('Date');
     const st = applyMapping(rows, m);
-    // "Opening balance" has no amount and is rejected rather than imported; "Total" is skipped silently.
+    // "Opening balance" is the statement's opening balance, a row with no amount is rejected rather
+    // than imported, and "Total" is skipped silently.
+    expect(st.openingBalanceCents).toBe(651000);
     expect(st.transactions.map((t) => t.amountCents)).toEqual([-12643, 410217]);
     expect(st.rejectedRows).toHaveLength(1);
+    expect(st.rejectedRows[0].raw).toMatch(/CARD CHECK/);
     expect(st.rejectedRows[0].reason).toMatch(/No amount/);
   });
 

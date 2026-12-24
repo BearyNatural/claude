@@ -2,6 +2,20 @@
 
 Releases are on the [GitHub releases page](https://github.com/BearyNatural/claude/releases) (tags `finance_app-v<version>-build<n>`, marked as pre-releases while Geranium is at 0.x).
 
+## 0.9.6 — 24 December 2026
+
+- **Share trades from your broker import properly.** Choose a trade history or confirmations file (CSV or Excel) on the Import screen. Geranium recognises it as trades instead of a bank statement, and records the purchases and sales under Investments.
+- **Every trade is split into shares, brokerage, GST and total.** The import shows purchases, sales, purchases less sales, and total fees. The Trades list under Investments shows the same parts and totals.
+- Prices keep fractions of a cent, and the broker's own total is used for the cost base. Identical trades on the same day are both kept, and importing a newer file adds only the new trades. Cancelled and foreign-currency trades are left out with the reason shown.
+- **Your broker's cash account links to the trades.** Each share purchase or sale on the cash account shows its shares, brokerage and GST, and each trade shows when it was paid. It doesn't matter which file you import first.
+- **Fixed: money going out was missing from files with "Debit $" and "Credit $" columns.** Only the money coming in was imported. Undo and import again any file where this happened. Opening and closing balance rows are now used to check the statement.
+- Share purchases, share sales, dividends and trust distributions on a cash account get their category automatically. There is a new category, Share & fund sales.
+- **Review inbox:** find transactions by their description, select all that are shown, and give them one category together. Clear transfer matches can be linked in one go, however old they are.
+- Fixed: money moved to a broker's cash account and then used to buy shares was counted twice in "Moved to savings & investments".
+- If the same file was imported earlier as bank transactions, Geranium says so and offers to undo that import.
+- **Fixed: an account number used as the balance.** Account and reference numbers are never read as an amount or a balance, and a number that never changes no longer makes a statement look reconciled.
+- Share and super files no longer count when Geranium works out how much of your spending history has been imported.
+
 ## 0.9.5 — 24 December 2026
 
 - **Budgets start from what you actually spent.** A new budget lists every category money went to, with the actual amount beside an editable budget amount. There is no need to pick categories one by one. Remove any you don't want, put them back with one click, or add any other category.

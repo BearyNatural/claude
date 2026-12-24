@@ -25,7 +25,14 @@ export interface Trade {
   quantity: number;
   /** Price per unit in cents (may have fractions of a cent). */
   unitPriceCents: number;
+  /** Brokerage and other fees, including GST. */
   brokerageCents: Cents;
+  /** The GST within the brokerage, when it is known. */
+  gstCents?: Cents;
+  settlementDate?: ISODate | null;
+  /** The broker's confirmation or contract note number. */
+  reference?: string | null;
+  importId?: string | null;
   /** True when the purchase cost isn't known (e.g. inherited shares) — never guessed. */
   costUnknown?: boolean;
   notes?: string | null;
@@ -52,7 +59,7 @@ export interface Valuation {
   unitPriceCents: number;
 }
 
-export function tradeValueCents(t: Trade): Cents {
+export function tradeValueCents(t: Pick<Trade, 'type' | 'quantity' | 'unitPriceCents' | 'brokerageCents'>): Cents {
   const gross = roundCents(t.quantity * t.unitPriceCents);
   return t.type === 'buy' ? gross + t.brokerageCents : gross - t.brokerageCents;
 }
@@ -82,7 +89,8 @@ export interface Holding {
 export function holdings(securities: Security[], trades: Trade[], valuations: Valuation[], asOf: ISODate): Holding[] {
   const out: Holding[] = [];
   for (const s of securities) {
-    const ts = trades.filter((t) => t.securityId === s.id && t.date <= asOf).sort((a, b) => a.date.localeCompare(b.date));
+    const ts = trades.filter((t) => t.securityId === s.id && t.date <= asOf)
+      .sort((a, b) => a.date.localeCompare(b.date) || (a.type === b.type ? 0 : a.type === 'buy' ? -1 : 1));
     const lots: { qty: number; cost: number | null }[] = [];
     for (const t of ts) {
       if (t.type === 'buy') lots.push({ qty: t.quantity, cost: t.costUnknown ? null : tradeValueCents(t) });

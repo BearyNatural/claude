@@ -179,7 +179,8 @@ export function upcoming(ctx: Ctx, days = 30): UpcomingItem[] {
 /** The part of a period there is data for. */
 export function coverageFor(ctx: Ctx, range: DateRange): DateRange | null {
   const txs = analysisTransactions(ctx, range.start, range.end);
-  const stmts = ctx.db.all('SELECT period_start, period_end FROM imports WHERE period_start IS NOT NULL').map((r) => ({ start: String(r.period_start), end: String(r.period_end) }));
+  // Super and share accounts are not where household money is spent, so their files don't count as covering it.
+  const stmts = ctx.db.all("SELECT period_start, period_end FROM imports WHERE period_start IS NOT NULL AND account_id NOT IN (SELECT id FROM accounts WHERE type IN ('superannuation', 'brokerage'))").map((r) => ({ start: String(r.period_start), end: String(r.period_end) }));
   return dataCoverage(txs, range, stmts);
 }
 

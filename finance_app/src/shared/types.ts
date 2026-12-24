@@ -3,6 +3,7 @@ import type { Cents } from '../domain/money';
 import type { AccountType, KnownBalance } from '../domain/accounts';
 import type { CategoryKind, CategoryNature, IncomeType } from '../domain/categorise/categories';
 import type { Confidence, ImportFormat } from '../domain/import/types';
+import type { BrokerTrade } from '../domain/import/brokerTrades';
 import type { Frequency, PeriodKind } from '../domain/periods';
 import type { BusinessUse } from '../domain/categorise/rules';
 import type { GstClass } from '../domain/tax/gst';
@@ -49,6 +50,20 @@ export interface SplitDTO {
 
 export type TaxClass = 'none' | 'deductible' | 'business-income' | 'private';
 
+/** A share purchase or sale on a cash account. The parts are null until the trade is recorded under Investments. */
+export interface TransactionTrade {
+  tradeId: string | null;
+  code: string;
+  type: 'buy' | 'sell';
+  quantity: number;
+  unitPriceCents: number;
+  tradeDate: ISODate | null;
+  valueCents: Cents | null;
+  brokerageCents: Cents | null;
+  gstCents: Cents | null;
+  totalCents: Cents | null;
+}
+
 export interface TransactionDTO {
   id: string;
   accountId: string;
@@ -88,6 +103,7 @@ export interface TransactionDTO {
   documentCount: number;
   userModified: boolean;
   originalData: unknown;
+  trade: TransactionTrade | null;
 }
 
 export interface HistoryDTO {
@@ -206,7 +222,10 @@ export interface ImportSession {
     /** The account this statement was already imported into, for files that hold several accounts. */
     importedInto: string | null;
   }[];
-  alreadyImported: { importId: string; importedAt: string } | null;
+  /** The same file imported earlier; `transactions` counts what it added as bank transactions. */
+  alreadyImported: { importId: string; importedAt: string; transactions: number } | null;
+  /** Set when the file is a broker's list of share trades rather than a bank statement. */
+  trades: { rows: (BrokerTrade & { recorded: boolean })[]; accountNumber: string | null; suggestedAccountId: string | null } | null;
 }
 
 export interface ReconciliationDTO {

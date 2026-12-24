@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, useApi, useAction } from '../lib/api';
 import { useApp } from '../lib/app';
-import { Badge, Callout, Card, Checkbox, DataTable, DateField, DateText, Dialog, Drawer, ErrorText, Icon, Loading, Money, MoneyField, NumberField, Page, SelectField, TextField, useConfirm } from '../components/ui';
+import { Badge, Callout, Card, Checkbox, DataTable, DateField, DateText, Dialog, Drawer, ErrorText, Icon, Loading, Money, MoneyField, NumberField, Page, SelectField, TextField, TradeParts, UnitPrice, useConfirm } from '../components/ui';
 import { AccountSelect, CategorySelect, RangePicker, RangePreset, presetRange, todayLocal } from '../components/pickers';
 import { INCOME_TYPE_LABEL, IncomeType, isDeductionCategory } from '@domain/categorise/categories';
 import { GST_CLASS_LABEL, GstClass } from '@domain/tax/gst';
@@ -118,6 +118,22 @@ function TransactionDrawer({ id, onClose }: { id: string; onClose: () => void })
             </div>
           )}
         </Card>
+        {tx.trade && (
+          <Card title="Share trade" sub={`${tx.trade.type === 'buy' ? 'Bought' : 'Sold'} ${tx.trade.quantity.toLocaleString('en-AU')} ${tx.trade.code}${tx.trade.tradeDate ? ` on ${formatDate(tx.trade.tradeDate)}` : ''}`}>
+            {tx.trade.totalCents === null ? <p className="small muted" style={{ margin: 0 }}>Import your broker’s trade history or confirmations to see the brokerage and GST. This transaction will be matched by itself.</p> : (
+              <>
+                <dl className="kv small">
+                  <dt>Price</dt><dd><UnitPrice cents={tx.trade.unitPriceCents} /></dd>
+                  <dt>Shares</dt><dd><Money cents={tx.trade.valueCents} /></dd>
+                  <dt>Brokerage</dt><dd><Money cents={tx.trade.brokerageCents} /></dd>
+                  <dt>GST</dt><dd><Money cents={tx.trade.gstCents} /></dd>
+                  <dt>{tx.trade.type === 'buy' ? 'Total paid' : 'Total received'}</dt><dd><strong><Money cents={tx.trade.totalCents} /></strong></dd>
+                </dl>
+                {tx.trade.totalCents !== Math.abs(tx.amountCents) && <Callout kind="warn">The trade’s total is different from this transaction. Check the trade under Investments.</Callout>}
+              </>
+            )}
+          </Card>
+        )}
         <Card title="Details">
           <div className="form-grid">
             <div className="field"><label htmlFor="clean-desc">Description</label><input id="clean-desc" className="input" defaultValue={tx.cleanDescription} onBlur={(e) => e.target.value.trim() && e.target.value !== tx.cleanDescription && update({ cleanDescription: e.target.value.trim() })} /></div>
@@ -251,7 +267,7 @@ export function Transactions() {
             <DataTable rows={rows} rowKey={(t) => t.id} onRowClick={(t) => setOpen(t.id)} caption="Transactions" empty={<p className="muted">No transactions match.</p>} columns={[
               { key: 's', header: '', width: '32px', render: (t) => <input type="checkbox" aria-label={`Select ${t.cleanDescription}`} checked={selected.has(t.id)} onClick={(e) => e.stopPropagation()} onChange={() => toggle(t.id)} /> },
               { key: 'd', header: 'Date', sort: (t) => t.date, render: (t) => <DateText date={t.date} /> },
-              { key: 'desc', header: 'Description', sort: (t) => t.cleanDescription, render: (t) => <span title={t.originalDescription}>{t.cleanDescription}{t.splits.length > 0 && <Badge>Split</Badge>}{t.documentCount > 0 && <span title="Has documents"> <Icon name="paperclip" size={12} /></span>}<div className="muted small">{t.accountName}</div></span> },
+              { key: 'desc', header: 'Description', sort: (t) => t.cleanDescription, render: (t) => <span title={t.originalDescription}>{t.cleanDescription}{t.splits.length > 0 && <Badge>Split</Badge>}{t.documentCount > 0 && <span title="Has documents"> <Icon name="paperclip" size={12} /></span>}<div className="muted small">{t.accountName}</div>{t.trade && <TradeParts trade={t.trade} />}</span> },
               { key: 'c', header: 'Category', sort: (t) => t.categoryPath ?? '', render: (t) => t.isTransfer ? <Badge kind="info">Transfer</Badge> : t.splits.length ? <span className="muted small">{t.splits.length} categories</span> : t.categoryName ? <span>{t.categoryName}{t.categorySource && SOURCE_LABEL[t.categorySource] ? <span className="muted small"> · {SOURCE_LABEL[t.categorySource]}</span> : null}</span> : <Badge kind="warn">Uncategorised</Badge> },
               { key: 'a', header: 'Amount', num: true, sort: (t) => t.amountCents, render: (t) => <Money cents={t.amountCents} signed /> },
             ]} />

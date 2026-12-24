@@ -41,7 +41,7 @@ Geranium is an Electron app with three strictly separated layers. Every financia
 - **Scenarios never touch history.** Forecasts are computed from assumptions; saved snapshots store the result so later changes can be compared against it.
 - **Explanations travel with numbers.** Averages, forecasts, tax steps and budgets return their basis (period, transaction count, assumptions, sources) so the UI can show "How was this calculated?".
 
-## Data model (SQLite, schema v2)
+## Data model (SQLite, schema v5)
 
 Tables: `accounts`, `balance_snapshots` (dated balances with a source: imported / manual / estimated / calculated), `transactions` (original and cleaned description, amount, category, income type, one-off flag, status posted/staged/rejected, import id), `transaction_splits`, `tags`, `transaction_tags`, `transfers` (matched pairs), `change_history` (who/what/why for every edit), `categories`, `rules`, `dismissed` (suggestions the user declined), `imports` (file hash, reconciliation result, rejected rows, warnings), `import_profiles`, `recurring`, `bills`, `sinking_funds`, `budgets`, `budget_lines`, `goals`, `loans`, `term_deposits`, `securities`, `trades`, `dividends`, `valuations`, `super_entries`, `payslips`, `tax_entries`, `scenarios`, `scenario_snapshots`, `documents` and `document_links` (metadata; the bytes are separate encrypted files), `reminders_sent`, `exports` (Google Sheets links for managed exports), `learned_layouts`, `learning_examples` and `learning_models` (learning from confirmed documents — see `domain/learning/documentLearning.ts`), `settings`, `meta`.
 

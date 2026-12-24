@@ -229,6 +229,10 @@ export function buildRegistry({ state, platform }: Deps) {
       if (i.keepSourceFile && !state.demo) docId = imp.keepSourceFile(ctx(), store(), i.sessionId);
       return imp.commitImportAll(ctx(), { sessionId: i.sessionId, items: i.items, sourceDocumentId: docId });
     }),
+    'imports.commitTrades': m(z.object({ sessionId: id, accountId: id, skipRows: z.array(z.number().int()).max(20000), keepSourceFile: z.boolean() }), (i) => {
+      const docId = i.keepSourceFile && !state.demo ? imp.keepSourceFile(ctx(), store(), i.sessionId) : null;
+      return imp.commitTrades(ctx(), { ...i, sourceDocumentId: docId });
+    }),
     'learning.overview': m(none, () => learning.learningOverview(ctx())),
     'learning.deleteLayout': m(z.object({ id }), (i) => learning.deleteLayout(ctx(), i.id)),
     'learning.forgetModel': m(none, () => learning.forgetModel(ctx())),
@@ -342,11 +346,6 @@ export function buildRegistry({ state, platform }: Deps) {
     'investments.saveDividend': m(z.object({ id: z.string(), securityId: id, paymentDate: iso, cashCents: cents.nonnegative(), frankedCents: cents.nonnegative(), unfrankedCents: cents.nonnegative(), frankingCreditsCents: cents.nonnegative(), withholdingCents: cents.nonnegative().optional(), reinvested: z.boolean().optional(), fromStatement: z.boolean(), transactionId: z.string().nullable().optional() }), (d) => tax.saveDividend(ctx(), d as never)),
     'investments.deleteDividend': m(z.object({ id }), (i) => tax.deleteDividend(ctx(), i.id)),
     'investments.saveValuation': m(z.object({ securityId: id, date: iso, unitPriceCents: z.number().nonnegative() }), (v) => tax.saveValuation(ctx(), v)),
-    'investments.chooseTradesCsv': m(none, async () => {
-      const f = await platform.openFile({ title: 'Choose a broker trade history (CSV)', filters: [{ name: 'CSV', extensions: ['csv', 'txt'] }] });
-      return f ? tax.previewTradesCsv(ctx(), new TextDecoder().decode(f.bytes)) : null;
-    }),
-    'investments.commitTrades': m(z.object({ rows: z.array(z.object({ date: iso, code: z.string().min(1).max(20), type: z.enum(['buy', 'sell']), quantity: z.number().positive(), unitPriceCents: z.number().nonnegative(), brokerageCents: cents.nonnegative() })), accountId: z.string().nullable() }), (i) => tax.commitTrades(ctx(), i.rows, i.accountId)),
     'super.overview': m(z.object({ fy: fy.optional() }).optional(), (i) => tax.superOverview(ctx(), i?.fy)),
     'super.saveEntry': m(z.object({ id: z.string(), accountId: id, date: iso, kind: z.enum(['balance', 'employer', 'salary-sacrifice', 'personal-concessional', 'non-concessional', 'fees', 'insurance', 'earnings', 'contributions-tax', 'withdrawal']), amountCents: cents }), (e) => tax.saveSuperEntry(ctx(), e)),
     'super.deleteEntry': m(z.object({ id }), (i) => tax.deleteSuperEntry(ctx(), i.id)),

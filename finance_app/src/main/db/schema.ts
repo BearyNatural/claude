@@ -214,11 +214,20 @@ ALTER TABLE budgets ADD COLUMN increase_percent REAL NOT NULL DEFAULT 0;
 ALTER TABLE budgets ADD COLUMN round_to_cents INTEGER NOT NULL DEFAULT 100;
 `;
 
+/** Share trades imported from a broker: the GST in the fees, the confirmation number, and which import added them. */
+const V5 = `
+ALTER TABLE trades ADD COLUMN gst_cents INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE trades ADD COLUMN settlement_date TEXT;
+ALTER TABLE trades ADD COLUMN reference TEXT;
+ALTER TABLE trades ADD COLUMN import_id TEXT;
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, description: 'Initial schema', up: (db) => db.exec(V1) },
   { version: 2, description: 'Learning from your documents', up: (db) => db.exec(V2) },
   { version: 3, description: 'Goals that cover several accounts', up: (db) => db.exec(V3) },
   { version: 4, description: 'Recurring items follow their transactions; budgets remember their CPI increase and rounding', up: (db) => db.exec(V4) },
+  { version: 5, description: 'Share trades imported from a broker', up: (db) => db.exec(V5) },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

@@ -9,6 +9,7 @@ import { rulesFor, SUPPORTED_YEARS } from '../../domain/tax/australia/rules';
 import { basQuarters, basSummary, gstIncluded, gstTurnoverNote, GstTx } from '../../domain/tax/gst';
 import { capitalGains } from '../../domain/tax/cgt';
 import { Dividend, Security, Trade, Valuation, dividendTotals, holdings, parcelsAndDisposals, SecurityKind } from '../../domain/investments';
+import { tradePayments } from './tradeLinks';
 import { SuperEntry, SuperEntryKind, projectSuper, superBalanceHistory, superYearSummary, SuperProjectionInput } from '../../domain/superannuation';
 import { readDelimited } from '../../domain/import/csv';
 import { detectDateFormat, parseDateAs } from '../../domain/import/dateFormats';
@@ -349,6 +350,7 @@ export function listTrades(ctx: Ctx): Trade[] {
   return ctx.db.all('SELECT * FROM trades ORDER BY date').map((r) => ({
     id: String(r.id), securityId: String(r.security_id), accountId: str(r.account_id), date: String(r.date), type: r.type as Trade['type'], quantity: Number(r.quantity),
     unitPriceCents: Number(r.unit_price_cents), brokerageCents: Number(r.brokerage_cents), costUnknown: bool(r.cost_unknown), notes: str(r.notes),
+    gstCents: Number(r.gst_cents), settlementDate: str(r.settlement_date), reference: str(r.reference), importId: str(r.import_id),
   }));
 }
 
@@ -357,10 +359,10 @@ export function saveTrade(ctx: Ctx, t: Trade): string {
   if (t.quantity <= 0) throw new UserError('Enter the number of units.');
   if (!t.costUnknown && t.unitPriceCents < 0) throw new UserError('Enter the unit price.');
   const id = t.id || ctx.id();
-  ctx.db.run(`INSERT INTO trades(id, security_id, account_id, date, type, quantity, unit_price_cents, brokerage_cents, cost_unknown, notes, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)
+  ctx.db.run(`INSERT INTO trades(id, security_id, account_id, date, type, quantity, unit_price_cents, brokerage_cents, cost_unknown, notes, gst_cents, settlement_date, reference, import_id, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET security_id=excluded.security_id, account_id=excluded.account_id, date=excluded.date, type=excluded.type, quantity=excluded.quantity,
       unit_price_cents=excluded.unit_price_cents, brokerage_cents=excluded.brokerage_cents, cost_unknown=excluded.cost_unknown, notes=excluded.notes`,
-    [id, t.securityId, t.accountId ?? null, t.date, t.type, t.quantity, t.unitPriceCents, t.brokerageCents, t.costUnknown ? 1 : 0, t.notes ?? null, ctx.now()]);
+    [id, t.securityId, t.accountId ?? null, t.date, t.type, t.quantity, t.unitPriceCents, t.brokerageCents, t.costUnknown ? 1 : 0, t.notes ?? null, t.gstCents ?? 0, t.settlementDate ?? null, t.reference ?? null, t.importId ?? null, ctx.now()]);
   ctx.changed('investments');
   return id;
 }
@@ -419,52 +421,13 @@ export function investmentsOverview(ctx: Ctx, fy?: string) {
     fy: year,
     securities,
     trades,
+    ...tradePayments(ctx),
     dividends: listDividends(ctx),
     holdings: holdings(securities, trades, listValuations(ctx), ctx.today()),
     dividendTotals: dividendTotals(listDividends(ctx), year),
     capitalGains: capitalGains(parcels, disposals, year),
     note: 'Values are prices you entered, with their dates. Geranium does not fetch prices, rate investments or suggest trades.',
   };
-}
-
-/** Broker CSV: find date, code, buy/sell, quantity, price and brokerage columns. */
-export function previewTradesCsv(ctx: Ctx, text: string) {
-  const rows = readDelimited(text);
-  if (rows.length < 2) throw new UserError('No rows were found.');
-  const header = rows[0].map((h) => h.toLowerCase());
-  const find = (re: RegExp) => header.findIndex((h) => re.test(h));
-  const col = {
-    date: find(/date/), code: find(/^(code|symbol|security|ticker|asx code|stock)/), type: find(/^(type|action|buy\/sell|b\/s|side|transaction)/),
-    qty: find(/(quantity|units|qty|volume)/), price: find(/(price|unit price|avg)/), brokerage: find(/(brokerage|commission|fees?)/),
-  };
-  const missing = Object.entries(col).filter(([k, v]) => v < 0 && k !== 'brokerage').map(([k]) => k);
-  if (missing.length) throw new UserError(`Could not find these columns: ${missing.join(', ')}. Expected headings like Date, Code, Type, Quantity, Price, Brokerage.`);
-  const fmt = detectDateFormat(rows.slice(1).map((r) => r[col.date]))?.format ?? 'DMY';
-  const out = rows.slice(1).filter((r) => r.some(Boolean)).map((r, i) => {
-    const typeText = (r[col.type] ?? '').toLowerCase();
-    const type: 'buy' | 'sell' | null = /buy|b\b|purchase/.test(typeText) ? 'buy' : /sell|s\b|sale/.test(typeText) ? 'sell' : null;
-    const price = parseMoney(r[col.price] ?? '');
-    const brokerage = col.brokerage >= 0 ? parseMoney(r[col.brokerage] ?? '') : null;
-    const qty = Number(String(r[col.qty] ?? '').replace(/,/g, ''));
-    const date = parseDateAs(r[col.date] ?? '', fmt);
-    const problems = [!date && 'date', !type && 'buy/sell', !(qty > 0) && 'quantity', !price && 'price'].filter(Boolean) as string[];
-    return { row: i + 2, date, code: (r[col.code] ?? '').trim().toUpperCase(), type, quantity: Math.abs(qty), unitPriceCents: price ? Math.abs(price.cents) : 0, brokerageCents: brokerage ? Math.abs(brokerage.cents) : 0, problems };
-  });
-  return { rows: out, note: 'Check each row before importing. Rows with problems are skipped.' };
-}
-
-export function commitTrades(ctx: Ctx, rows: { date: ISODate; code: string; type: 'buy' | 'sell'; quantity: number; unitPriceCents: number; brokerageCents: number }[], accountId: string | null) {
-  let added = 0;
-  ctx.db.tx(() => {
-    for (const r of rows) {
-      const secId = saveSecurity(ctx, { code: r.code, name: r.code, kind: 'share' });
-      const dup = ctx.db.get('SELECT id FROM trades WHERE security_id = ? AND date = ? AND type = ? AND quantity = ? AND unit_price_cents = ?', [secId, r.date, r.type, r.quantity, r.unitPriceCents]);
-      if (dup) continue;
-      saveTrade(ctx, { id: '', securityId: secId, accountId, date: r.date, type: r.type, quantity: r.quantity, unitPriceCents: r.unitPriceCents, brokerageCents: r.brokerageCents });
-      added++;
-    }
-  });
-  return { added, skipped: rows.length - added };
 }
 
 /* ------------------------------ super ------------------------------ */

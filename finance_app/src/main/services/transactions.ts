@@ -9,6 +9,7 @@ import { IncomeType, INCOME_CATEGORY_FOR_TYPE } from '../../domain/categorise/ca
 import { superCategoryFor } from '../../domain/categorise/superannuation';
 import { findTransferPairs, TransferSuggestion } from '../../domain/transfers';
 import { matchesSearch, parseSearch, SearchableTx } from '../../domain/search';
+import { tradesOnTransactions } from './tradeLinks';
 import { HistoryDTO, TransactionDTO, TaxClass, SplitDTO } from '../../shared/types';
 
 /* ------------------------------ mapping ------------------------------ */
@@ -46,6 +47,7 @@ export function toDTOs(ctx: Ctx, rows: Row[]): TransactionDTO[] {
       docs.set(String(d.entity_id), Number(d.n));
     }
   }
+  const trades = tradesOnTransactions(ctx, rows.map((r) => ({ id: String(r.id), date: String(r.date), amountCents: Number(r.amount_cents), description: String(r.original_description) })));
   return rows.map((r) => {
     const cat = str(r.category_id);
     return {
@@ -87,6 +89,7 @@ export function toDTOs(ctx: Ctx, rows: Row[]): TransactionDTO[] {
       documentCount: docs.get(String(r.id)) ?? 0,
       userModified: bool(r.user_modified),
       originalData: json(r.original_data, null),
+      trade: trades.get(String(r.id)) ?? null,
     };
   });
 }
@@ -590,7 +593,10 @@ export function dismissRuleSuggestion(ctx: Ctx, key: string, categoryId: string)
 /* ------------------------------ transfers ------------------------------ */
 
 export function transferSuggestions(ctx: Ctx, sinceDays = 400): (TransferSuggestion & { out: TransactionDTO; in: TransactionDTO })[] {
-  const since = addDays(ctx.today(), -sinceDays);
+  // Everything still waiting for review counts, however old the statement is.
+  const oldest = ctx.db.scalar<string>("SELECT MIN(date) FROM transactions WHERE status = 'staged'");
+  const recent = addDays(ctx.today(), -sinceDays);
+  const since = oldest && addDays(oldest, -5) < recent ? addDays(oldest, -5) : recent;
   const rows = ctx.db.all(`SELECT * FROM transactions WHERE is_transfer = 0 AND transfer_id IS NULL AND date >= ? AND id NOT IN (SELECT transaction_id FROM transaction_splits)`, [since]);
   const dismissed = new Set(ctx.db.all("SELECT key FROM dismissed WHERE key LIKE 'transfer:%'").map((r) => String(r.key)));
   const pairs = findTransferPairs(rows.map((r) => ({

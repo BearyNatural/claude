@@ -18,6 +18,7 @@ const PREFIXES = [
   /^auto\s+payment\s*/i,
   /^(from|to)\s*:\s*/i,
   /^payw(ave)?\s+/i,
+  /^external\s+-\s+/i, // money arriving at a broker's cash account
 ];
 
 const NOISE = [

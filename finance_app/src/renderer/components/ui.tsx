@@ -1,5 +1,6 @@
+import type { TransactionTrade } from '../../shared/types';
 import { ReactNode, useEffect, useId, useRef, useState, KeyboardEvent as RKE } from 'react';
-import { formatMoney, parseMoney } from '@domain/money';
+import { formatMoney, formatUnitPrice, parseMoney } from '@domain/money';
 import { formatDate, relativeDays } from '@domain/dates';
 import { useApp } from '../lib/app';
 import type { DataStatus } from '../../shared/types';
@@ -62,6 +63,20 @@ export function Money({ cents, signed, whole, className }: { cents: number | nul
   if (cents === null || cents === undefined) return <span className={className}>—</span>;
   if (privacy) return <span className={`privacy-dot ${className ?? ''}`} aria-label="Amount hidden">$•••••</span>;
   return <span className={`num ${className ?? ''}`}>{formatMoney(cents, { signed, wholeDollars: whole })}</span>;
+}
+
+/** A price per unit, keeping fractions of a cent ($0.065). */
+export function UnitPrice({ cents }: { cents: number }) {
+  const { privacy } = useApp();
+  return privacy ? <Money cents={cents} /> : <span className="num">{formatUnitPrice(cents)}</span>;
+}
+
+/** What a share purchase or sale on a cash account is made of. */
+export function TradeParts({ trade }: { trade: TransactionTrade }) {
+  if (trade.valueCents === null) return <div className="muted small">Trade details not imported yet</div>;
+  return (
+    <div className="muted small">Shares <Money cents={trade.valueCents} />{!!trade.brokerageCents && <> · brokerage <Money cents={trade.brokerageCents} /></>}{!!trade.gstCents && <> · GST <Money cents={trade.gstCents} /></>}</div>
+  );
 }
 
 export function useMoneyText() {

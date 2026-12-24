@@ -259,6 +259,11 @@ const DEFAULTS: D[] = [
   ['AMAZON PRIME', 'subscriptions.streaming', { direction: 'out', priority: 1 }],
   ['AUSTRALIAN PASSPORT', 'licences.passport', { direction: 'out', priority: 1 }],
   ['PASSPORT OFFICE', 'licences.passport', { direction: 'out', priority: 1 }],
+  // A broker's cash account: "Bght 400 XYZ @ 2.0000 AUD 1001", "DIV XYZ DIVIDEND", "DIV XYZ DST JUN".
+  ...['BGHT * @ *', 'BOUGHT * @ *'].map((p): D => [p, 'investments.shares', { direction: 'out', matchType: 'wildcard', priority: 6 }]),
+  ['SOLD * @ *', 'investments.sales', { direction: 'in', matchType: 'wildcard', priority: 6 }],
+  ['DIV', 'income.dividends', { direction: 'in', incomeType: 'dividends', matchType: 'word', priority: 3 }],
+  ['DST', 'income.dividends', { direction: 'in', incomeType: 'managed-fund-distribution', matchType: 'word', priority: 4 }],
 ];
 
 export function defaultRules(): Rule[] {

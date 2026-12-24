@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, clearShared, IS_WEB, useAction, useApi } from '../lib/api';
 import { useApp } from '../lib/app';
-import { Badge, Callout, Card, Checkbox, DataTable, DateField, DateText, Dialog, ErrorText, Explain, Icon, Loading, Money, MoneyField, Page, SelectField, TextField, useConfirm } from '../components/ui';
+import { Badge, Callout, Card, Checkbox, DataTable, DateField, DateText, Dialog, ErrorText, Explain, Icon, Loading, Money, MoneyField, Page, SelectField, Stat, TextField, UnitPrice, useConfirm } from '../components/ui';
 import { AccountSelect, CategorySelect, useAccounts } from '../components/pickers';
 import { DATE_FORMAT_LABEL, DateFormat } from '@domain/import/dateFormats';
 import { formatDate } from '@domain/dates';
@@ -287,6 +287,73 @@ function RowEditor({ row, current, onSave, onClose }: { row: ImportPreviewRow; c
   );
 }
 
+/** A broker's list of share trades: each one split into shares, brokerage and GST, recorded under Investments. */
+function TradesReview({ session, trades, onSession, onDone, onCancel }: { session: ImportSession; trades: NonNullable<ImportSession['trades']>; onSession: (s: ImportSession) => void; onDone: (r: ApiOutput<'imports.commitTrades'>) => void; onCancel: () => void }) {
+  const { toast } = useApp();
+  const [accountId, setAccountId] = useState<string | null>(trades.suggestedAccountId);
+  const [skip, setSkip] = useState<number[]>([]);
+  const [keepFile, setKeepFile] = useState(true);
+  const ready = trades.rows.filter((t) => !t.recorded && !t.problems.length && !skip.includes(t.sourceRow));
+  const problems = trades.rows.filter((t) => t.problems.length).length;
+  const recorded = trades.rows.filter((t) => t.recorded).length;
+  const buys = ready.filter((t) => t.type === 'buy');
+  const sells = ready.filter((t) => t.type === 'sell');
+  const sum = (list: typeof ready, key: 'valueCents' | 'brokerageCents' | 'gstCents' | 'totalCents') => list.reduce((a, t) => a + t[key], 0);
+  const commit = useAction(async () => onDone(await api('imports.commitTrades', { sessionId: session.sessionId, accountId: accountId ?? '', skipRows: skip, keepSourceFile: keepFile })));
+  const undoOld = useAction(async () => {
+    const r = await api('imports.undo', { importId: session.alreadyImported!.importId });
+    onSession(await api('imports.session', { sessionId: session.sessionId }));
+    toast(`${r.removed} transactions removed.`, 'success');
+  });
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  return (
+    <>
+      <Card title="Share trades" sub="This file is a broker’s list of purchases and sales, not a bank statement, so there is no opening or closing balance.">
+        <div className="stack">
+          {!!session.alreadyImported?.transactions && (
+            <Callout kind="warn" title="This file was imported before as bank transactions">
+              That added {plural(session.alreadyImported.transactions, 'transaction')} with the wrong amounts, and possibly a wrong account balance. Undo it so only the trades are kept.
+              <div style={{ marginTop: 8 }}><button className="btn btn-sm" disabled={undoOld.pending} onClick={() => undoOld.run()}>Undo that import</button></div>
+              <ErrorText error={undoOld.error} />
+            </Callout>
+          )}
+          <AccountSelect label="Which investment account?" value={accountId} onChange={setAccountId} types={['brokerage']} placeholder="Choose a brokerage investment account" />
+          <QuickAccount hint={{ number: trades.accountNumber, type: 'brokerage' }} onCreated={setAccountId} />
+          <div className="grid grid-4">
+            <Stat label={plural(buys.length, 'purchase')} value={<Money cents={sum(buys, 'totalCents')} />} note="Paid, including fees" />
+            <Stat label={plural(sells.length, 'sale')} value={<Money cents={sum(sells, 'totalCents')} />} note="Received, after fees" />
+            <Stat label="Net invested" value={<Money cents={sum(buys, 'totalCents') - sum(sells, 'totalCents')} />} note="Purchases less sales" />
+            <Stat label="Brokerage and GST" value={<Money cents={sum(ready, 'brokerageCents') + sum(ready, 'gstCents')} />} note={<>of which GST <Money cents={sum(ready, 'gstCents')} /></>} />
+          </div>
+          {recorded > 0 && <Callout kind="neutral">{plural(recorded, 'trade')} in this file {recorded === 1 ? 'is' : 'are'} already recorded and will be skipped.</Callout>}
+          {problems > 0 && <Callout kind="warn">{plural(problems, 'row')} can’t be imported. The reason is shown beside each one.</Callout>}
+        </div>
+      </Card>
+      <Card title="Trades">
+        <DataTable rows={trades.rows} rowKey={(t) => String(t.sourceRow)} maxHeight={520} columns={[
+          { key: 'i', header: 'Import', render: (t) => <input type="checkbox" aria-label={`Import ${t.code} ${t.type ?? 'trade'} on ${formatDate(t.date)}`} disabled={t.recorded || t.problems.length > 0} checked={ready.includes(t)} onChange={(e) => setSkip(e.target.checked ? skip.filter((r) => r !== t.sourceRow) : [...skip, t.sourceRow])} /> },
+          { key: 'd', header: 'Date', sort: (t) => t.date ?? '', render: (t) => <DateText date={t.date} /> },
+          { key: 't', header: 'Trade', sort: (t) => `${t.type} ${t.code}`, render: (t) => <span>{t.type === 'sell' ? 'Sell' : t.type === 'buy' ? 'Buy' : '?'} <strong>{t.code}</strong>{t.recorded && <> <Badge>Already recorded</Badge></>}{t.problems.length > 0 && <div className="small muted" style={{ maxWidth: 190 }}>Not imported: {t.problems.join(', ')}</div>}</span> },
+          { key: 'q', header: 'Units', num: true, render: (t) => t.quantity.toLocaleString('en-AU', { maximumFractionDigits: 6 }) },
+          { key: 'p', header: 'Price', num: true, render: (t) => <UnitPrice cents={t.unitPriceCents} /> },
+          { key: 'v', header: 'Shares', num: true, sort: (t) => t.valueCents, render: (t) => <Money cents={t.valueCents} /> },
+          { key: 'b', header: 'Brokerage', num: true, sort: (t) => t.brokerageCents, render: (t) => <Money cents={t.brokerageCents} /> },
+          { key: 'g', header: 'GST', num: true, render: (t) => <Money cents={t.gstCents} /> },
+          { key: 'x', header: 'Total', num: true, sort: (t) => t.totalCents, render: (t) => <span><Money cents={t.totalCents} /><div className="muted small">{t.type === 'sell' ? 'received' : 'paid'}</div></span> },
+        ]} />
+      </Card>
+      <Card title="Finish">
+        <div className="stack">
+          <p className="small muted" style={{ margin: 0 }}>Trades are recorded under Investments, where they work out your holdings, cost base and capital gains. They are not added as spending: the money leaving or reaching your bank is already on your bank statement.</p>
+          <Checkbox label="Keep an encrypted copy of the original file" checked={keepFile} onChange={setKeepFile} />
+          <ErrorText error={commit.error} />
+          <div className="row"><button className="btn btn-primary" disabled={!accountId || !ready.length || commit.pending} onClick={() => commit.run()}>Import {plural(ready.length, 'trade')}</button><button className="btn" onClick={onCancel}>Cancel</button></div>
+        </div>
+      </Card>
+    </>
+  );
+}
+
 function History() {
   const q = useApi('imports.list', undefined, []);
   const { toast } = useApp();
@@ -298,12 +365,12 @@ function History() {
       <DataTable rows={q.data} rowKey={(i) => i.id} empty={<p className="muted">Nothing imported yet.</p>} maxHeight={420} columns={[
         { key: 'd', header: 'Imported', render: (i) => <DateText date={i.importedAt.slice(0, 10)} /> },
         { key: 'f', header: 'File', render: (i) => <span>{i.fileName}<div className="muted small">{i.accountName} · {i.format.toUpperCase()}{i.periodStart ? ` · ${formatDate(i.periodStart)} – ${formatDate(i.periodEnd)}` : ''}</div></span> },
-        { key: 'n', header: 'Rows', render: (i) => <span className="small">{i.added} added{i.staged ? ` · ${i.staged} to review` : ''}{i.duplicates ? ` · ${i.duplicates} duplicates skipped` : ''}{i.rejected ? ` · ${i.rejected} unreadable` : ''}</span> },
-        { key: 'r', header: 'Statement check', render: (i) => i.reconciliation?.status === 'reconciled' ? <Badge kind="ok">Reconciled</Badge> : i.reconciliation?.status === 'difference' ? <Badge kind="warn">Difference <Money cents={Math.abs(i.reconciliation.differenceCents ?? 0)} /></Badge> : <Badge>Not checked</Badge> },
+        { key: 'n', header: 'Rows', render: (i) => <span className="small">{i.added} {i.trades ? 'trades ' : ''}added{i.staged ? ` · ${i.staged} to review` : ''}{i.duplicates ? ` · ${i.duplicates} duplicates skipped` : ''}{i.rejected ? ` · ${i.rejected} ${i.trades ? 'not imported' : 'unreadable'}` : ''}</span> },
+        { key: 'r', header: 'Statement check', render: (i) => i.trades ? <Badge>Share trades</Badge> : i.reconciliation?.status === 'reconciled' ? <Badge kind="ok">Reconciled</Badge> : i.reconciliation?.status === 'difference' ? <Badge kind="warn">Difference <Money cents={Math.abs(i.reconciliation.differenceCents ?? 0)} /></Badge> : <Badge>Not checked</Badge> },
         { key: 'x', header: '', render: (i) => (
           <span className="row">
-            <button className="btn btn-sm" onClick={() => setRec({ id: i.id, opening: i.reconciliation?.openingCents ?? null, closing: i.reconciliation?.closingCents ?? null })}>Check</button>
-            <button className="btn btn-sm btn-danger" onClick={async () => { if (await confirm.ask('Undo this import?', <p>All {i.added + i.staged} transactions and balances added by “{i.fileName}” will be removed.</p>, 'Undo import', true)) { const r = await api('imports.undo', { importId: i.id }); toast(`${r.removed} transactions removed.`, 'success'); } }}>Undo</button>
+            {!i.trades && <button className="btn btn-sm" onClick={() => setRec({ id: i.id, opening: i.reconciliation?.openingCents ?? null, closing: i.reconciliation?.closingCents ?? null })}>Check</button>}
+            <button className="btn btn-sm btn-danger" onClick={async () => { if (await confirm.ask('Undo this import?', <p>All {i.added + i.staged} {i.trades ? 'trades' : 'transactions and balances'} added by “{i.fileName}” will be removed.</p>, 'Undo import', true)) { const r = await api('imports.undo', { importId: i.id }); toast(`${r.removed} ${i.trades ? 'trades' : 'transactions'} removed.`, 'success'); } }}>Undo</button>
           </span>) },
       ]} />
       {rec && (
@@ -328,9 +395,10 @@ export function ImportScreen() {
   /** For a file with several accounts: which one is open for review (null = the list of accounts). */
   const [reviewing, setReviewing] = useState<{ index: number; accountId: string | null } | null>(null);
   const [done, setDone] = useState<{ label: string; r: CommitResult }[]>([]);
+  const [tradesDone, setTradesDone] = useState<ApiOutput<'imports.commitTrades'> | null>(null);
   const choose = useAction(async () => {
     const s = await api('imports.chooseFile');
-    if (s) { setSession(s); setRemap(false); setResults(null); setReviewing(null); setDone([]); }
+    if (s) { setSession(s); setRemap(false); setResults(null); setReviewing(null); setDone([]); setTradesDone(null); }
   });
   const needsMapping = useMemo(() => !!session && (session.needsMapping || remap), [session, remap]);
   const cancel = async () => {
@@ -374,12 +442,18 @@ export function ImportScreen() {
           </div>
         </Callout>
       )}
+      {tradesDone && (
+        <Callout kind="ok" title="Import finished">
+          {tradesDone.added} trade{tradesDone.added === 1 ? '' : 's'} added{tradesDone.alreadyRecorded ? `, ${tradesDone.alreadyRecorded} already recorded` : ''}.
+          <div className="row" style={{ marginTop: 8 }}><button className="btn btn-sm" onClick={() => navigate('investments')}>Open Investments</button><button className="btn btn-sm" onClick={() => choose.run()}>Import another file</button></div>
+        </Callout>
+      )}
       {!session && (
         <>
           {accounts.length === 0 && <Callout kind="warn">Add an account first so imported transactions have somewhere to go. <button className="btn btn-sm" onClick={() => navigate('accounts')}>Add account</button></Callout>}
           <Card title="Choose a file">
             <div className="stack">
-              <p>Supported: <strong>CSV</strong>, <strong>OFX</strong> and <strong>QFX</strong>, <strong>QIF</strong>, <strong>XLS/XLSX</strong>, and <strong>PDF statements</strong> with a text layer.</p>
+              <p>Supported: <strong>CSV</strong>, <strong>OFX</strong> and <strong>QFX</strong>, <strong>QIF</strong>, <strong>XLS/XLSX</strong>, and <strong>PDF statements</strong> with a text layer. Share trades from your broker (trade history or confirmations) can be CSV or XLS/XLSX.</p>
               <div><button className="btn btn-primary" onClick={() => choose.run()} disabled={choose.pending}><Icon name="upload" size={16} /> Choose file…</button></div>
               <ErrorText error={choose.error} />
               <Explain label="What happens to the file?">
@@ -396,7 +470,8 @@ export function ImportScreen() {
         <Card><SelectField label="Worksheet" value={session.selectedSheet ?? ''} onChange={async (v) => { try { setSession(await api('imports.chooseSheet', { sessionId: session.sessionId, sheet: v })); } catch (e) { toast((e as Error).message, 'error'); } }} options={session.sheetNames.map((n) => ({ value: n, label: n }))} /></Card>
       )}
       {session && needsMapping && <Mapping session={session} onApplied={(s) => { setSession(s); setRemap(false); }} />}
-      {session && !needsMapping && (
+      {session?.trades && <TradesReview key={session.sessionId + session.selectedSheet} session={session} trades={session.trades} onSession={setSession} onCancel={cancel} onDone={(r) => { setTradesDone(r); setSession(null); }} />}
+      {session && !session.trades && !needsMapping && (
         <>
           {session.mapping !== null && <div><button className="btn btn-sm" onClick={() => setRemap(true)}>Change which columns are used</button></div>}
           {multi && !reviewing && <AccountsInFile key={session.sessionId + done.length} session={session} onCancel={cancel} onImported={imported} onReview={(index, accountId) => setReviewing({ index, accountId })} />}

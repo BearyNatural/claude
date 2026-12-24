@@ -19,6 +19,8 @@ import { findTransferPairs } from '../../domain/transfers';
 import { ImportPreviewRow, ImportSession, ReconciliationDTO, TransactionDTO } from '../../shared/types';
 import { DocumentStore, addDocument } from './documents';
 import { applyLearning, learnFrom, statementDocs } from './learning';
+import { BrokerTradeList, readBrokerTrades } from '../../domain/import/brokerTrades';
+import { commitBrokerTrades, recordedTrades, undoTradeImport } from './brokerTrades';
 import type { Doc } from '../../domain/learning/documentLearning';
 
 /* ------------------------------ sessions ------------------------------ */
@@ -36,6 +38,8 @@ interface Session {
   detection: ReturnType<typeof detectMapping> | null;
   statements: ParsedStatement[];
   pdfPages: PdfTextPage[] | null;
+  /** A broker's list of share trades, which is recorded under Investments instead of as transactions. */
+  trades: BrokerTradeList | null;
   /** One learning document per statement in a PDF (for learned balances). */
   pdfDocs: Doc[] | null;
   profileId: string | null;
@@ -109,16 +113,26 @@ function suggestAccount(ctx: Ctx, st: ParsedStatement, profileAccount: string | 
   return null;
 }
 
+/** The brokerage account a trade list belongs to: by its number, or the only one there is. */
+function brokerageFor(ctx: Ctx, number: string | null): string | null {
+  const all = ctx.db.all("SELECT id, number_masked FROM accounts WHERE type = 'brokerage' AND status <> 'archived'");
+  const digits = number?.replace(/\D/g, '') ?? '';
+  const match = digits.length >= 4 ? all.filter((r) => String(r.number_masked ?? '').endsWith(digits.slice(-4))) : [];
+  const pick = match.length === 1 ? match : all;
+  return pick.length === 1 ? String(pick[0].id) : null;
+}
+
 function summarise(ctx: Ctx, s: Session): ImportSession {
   const profile = s.profileId ? ctx.db.get('SELECT id, name, account_id FROM import_profiles WHERE id = ?', [s.profileId]) : null;
-  const prior = ctx.db.get('SELECT id, imported_at FROM imports WHERE file_sha256 = ? ORDER BY imported_at DESC', [s.sha256]);
+  const prior = ctx.db.get('SELECT id, imported_at, (SELECT COUNT(*) FROM transactions t WHERE t.import_id = imports.id) AS transactions FROM imports WHERE file_sha256 = ? ORDER BY transactions DESC, imported_at DESC', [s.sha256]);
+  const recorded = s.trades ? recordedTrades(ctx, s.trades.trades) : [];
   return {
     sessionId: s.id,
     fileName: s.fileName,
     format: s.format,
     sheetNames: s.sheets.map((x) => x.name),
     selectedSheet: s.selectedSheet,
-    needsMapping: !!s.rows && (s.needsMapping || s.statements.length === 0),
+    needsMapping: !!s.rows && !s.trades && (s.needsMapping || s.statements.length === 0),
     mapping: s.mapping,
     mappingQuestions: s.detection?.questions ?? [],
     mappingNotes: s.detection?.notes ?? [],
@@ -141,16 +155,24 @@ function summarise(ctx: Ctx, s: Session): ImportSession {
       transactionCount: st.transactions.length,
       importedInto: s.committed.get(index) ?? null,
     })),
-    alreadyImported: prior ? { importId: String(prior.id), importedAt: String(prior.imported_at) } : null,
+    alreadyImported: prior ? { importId: String(prior.id), importedAt: String(prior.imported_at), transactions: Number(prior.transactions) } : null,
+    trades: s.trades && { rows: s.trades.trades.map((t, i) => ({ ...t, recorded: !!recorded[i] })), accountNumber: s.trades.accountNumber, suggestedAccountId: brokerageFor(ctx, s.trades.accountNumber) },
   };
 }
 
 function useTable(ctx: Ctx, s: Session, rows: string[][]) {
   s.rows = rows;
+  s.trades = readBrokerTrades(rows);
+  if (s.trades) {
+    Object.assign(s, { statements: [], mapping: null, detection: null, profileId: null, needsMapping: false });
+    return;
+  }
   s.detection = detectMapping(rows);
   let profile = findProfile(ctx, s.detection.signature, s.format);
   // A saved layout that reads every amount as $0.00 points at the wrong column: work it out afresh.
   if (profile?.mapping && everyAmountIsZero(applyMapping(rows, profile.mapping, s.format))) profile = null;
+  // So does one that reads a single column where the file has money out and money in side by side.
+  if (profile?.mapping?.amountMode === 'single' && s.detection.mapping?.amountMode === 'debit-credit') profile = null;
   s.statements = [];
   if (profile?.mapping) {
     s.profileId = profile.id;
@@ -174,7 +196,7 @@ export async function openImport(ctx: Ctx, fileName: string, bytes: Uint8Array):
   const format = detectFormat(fileName, bytes);
   const s: Session = {
     id: ctx.id(), fileName, bytes, sha256: sha256(bytes), format, sheets: [], selectedSheet: null, rows: null, mapping: null,
-    detection: null, statements: [], pdfPages: null, pdfDocs: null, profileId: null, needsMapping: false, createdAt: Date.now(), committed: new Map(), documentId: null,
+    detection: null, statements: [], pdfPages: null, pdfDocs: null, trades: null, profileId: null, needsMapping: false, createdAt: Date.now(), committed: new Map(), documentId: null,
   };
   switch (format) {
     case 'ofx':
@@ -213,6 +235,17 @@ export async function openImport(ctx: Ctx, fileName: string, bytes: Uint8Array):
 /** The current state of an open import (used after importing one account from a multi-account file). */
 export function importSession(ctx: Ctx, sessionId: string): ImportSession {
   return summarise(ctx, session(sessionId));
+}
+
+/** Record the trades in a broker's file, apart from any rows left out. */
+export function commitTrades(ctx: Ctx, input: { sessionId: string; accountId: string; skipRows: number[]; sourceDocumentId?: string | null }) {
+  const s = session(input.sessionId);
+  if (!s.trades) throw new UserError('This file is not a list of share trades.');
+  const r = commitBrokerTrades(ctx, {
+    trades: s.trades.trades.filter((t) => !input.skipRows.includes(t.sourceRow)), accountId: input.accountId, fileName: s.fileName, sha256: s.sha256, format: s.format, documentId: input.sourceDocumentId ?? null,
+  });
+  sessions.delete(s.id);
+  return r;
 }
 
 export function chooseSheet(ctx: Ctx, sessionId: string, sheet: string): ImportSession {
@@ -542,7 +575,7 @@ export function commitImportAll(ctx: Ctx, input: { sessionId: string; items: { s
 /* ------------------------------ import history ------------------------------ */
 
 export function listImports(ctx: Ctx) {
-  return ctx.db.all('SELECT i.*, a.name AS account_name FROM imports i JOIN accounts a ON a.id = i.account_id ORDER BY i.imported_at DESC').map((r) => ({
+  return ctx.db.all('SELECT i.*, a.name AS account_name, (SELECT COUNT(*) FROM trades t WHERE t.import_id = i.id) AS trade_count FROM imports i JOIN accounts a ON a.id = i.account_id ORDER BY i.imported_at DESC').map((r) => ({
     id: String(r.id),
     accountId: String(r.account_id),
     accountName: String(r.account_name),
@@ -552,6 +585,8 @@ export function listImports(ctx: Ctx) {
     periodStart: str(r.period_start),
     periodEnd: str(r.period_end),
     added: Number(r.added_count),
+    /** How many share trades it added (0 for bank statements). */
+    trades: Number(r.trade_count),
     staged: Number(r.staged_count),
     duplicates: Number(r.duplicate_count),
     rejected: Number(r.rejected_count),
@@ -596,11 +631,11 @@ export function undoImport(ctx: Ctx, importId: string): { removed: number } {
         ctx.db.run('DELETE FROM transfers WHERE id = ?', [t.transfer_id]);
       }
     }
-    removed = ids.length;
+    removed = ids.length + undoTradeImport(ctx, importId);
     ctx.db.run('DELETE FROM transactions WHERE import_id = ?', [importId]);
     ctx.db.run('DELETE FROM balance_snapshots WHERE import_id = ?', [importId]);
     ctx.db.run('DELETE FROM imports WHERE id = ?', [importId]);
-    recordChange(ctx, 'import', importId, 'undone', String(imp.file_name), `${removed} transactions removed`, 'Import undone by you');
+    recordChange(ctx, 'import', importId, 'undone', String(imp.file_name), `${removed} ${ids.length ? 'transactions' : 'trades'} removed`, 'Import undone by you');
   });
   ctx.changed('transactions');
   ctx.changed('accounts');

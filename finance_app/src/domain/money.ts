@@ -13,6 +13,12 @@ export function roundCents(value: number): Cents {
   return sign * Math.round(Math.abs(value) + 1e-9) || 0;
 }
 
+/** A price per unit, which can have fractions of a cent: $0.065, $1.7367, $32.18. */
+export function formatUnitPrice(cents: number): string {
+  const [whole, frac] = (cents / 100).toFixed(4).split('.');
+  return `$${Number(whole).toLocaleString('en-AU')}.${frac.replace(/0{1,2}$/, '')}`;
+}
+
 export function dollarsToCents(dollars: number): Cents {
   return roundCents(dollars * 100);
 }
