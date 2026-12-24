@@ -64,17 +64,17 @@ export function presetRange(p: RangePreset, today: string, custom?: { start: str
   }
 }
 
-export function RangePicker({ preset, onPreset, custom, onCustom }: { preset: RangePreset; onPreset: (p: RangePreset) => void; custom: { start: string; end: string }; onCustom: (c: { start: string; end: string }) => void }) {
+export function RangePicker({ label = 'Period', rollingLabel = 'Rolling 12 months', preset, onPreset, custom, onCustom }: { label?: string; rollingLabel?: string; preset: RangePreset; onPreset: (p: RangePreset) => void; custom: { start: string; end: string }; onCustom: (c: { start: string; end: string }) => void }) {
   const id = useId();
   return (
     <div className="row" style={{ alignItems: 'flex-end' }}>
       <div className="field" style={{ minWidth: 200 }}>
-        <label htmlFor={id}>Period</label>
+        <label htmlFor={id}>{label}</label>
         <select id={id} className="input" value={preset} onChange={(e) => onPreset(e.target.value as RangePreset)}>
           <option value="this-month">This month</option>
           <option value="last-month">Last month</option>
           <option value="last-3-months">Last 3 full months</option>
-          <option value="rolling-12">Rolling 12 months</option>
+          <option value="rolling-12">{rollingLabel}</option>
           <option value="this-fy">This financial year to date</option>
           <option value="last-fy">Last financial year</option>
           <option value="this-year">This calendar year</option>

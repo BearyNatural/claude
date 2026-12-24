@@ -115,8 +115,10 @@ export function detectRecurring(txs: RecurringInputTx[], today: ISODate): Recurr
     // A series that has stopped (no payment for 2+ cycles) is not suggested.
     if (diffDays(last, today) > FREQUENCY_DAYS[freq] * 2.5) continue;
 
+    // What the latest payments are called now, so correcting them is enough: the most common
+    // category of the last three, or the very latest when all three differ.
     const cats = new Map<string, number>();
-    for (const t of sorted) if (t.categoryId) cats.set(t.categoryId, (cats.get(t.categoryId) ?? 0) + 1);
+    for (const t of sorted.filter((x) => x.categoryId).slice(-3).reverse()) cats.set(t.categoryId!, (cats.get(t.categoryId!) ?? 0) + 1);
     const categoryId = [...cats.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
     const accounts = new Map<string, number>();
     for (const t of sorted) if (t.accountId) accounts.set(t.accountId, (accounts.get(t.accountId) ?? 0) + 1);

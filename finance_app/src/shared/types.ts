@@ -151,6 +151,8 @@ export interface AppSettings {
   lastBackupAt: string | null;
   dashboardSections: { id: string; visible: boolean }[];
   forecast: ForecastDefaults;
+  /** Whether each income source counts as spending money in the cash flow and forecasts, by its id. */
+  cashFlowIncome: Record<string, boolean>;
   staging: { lowConfidence: boolean; duplicates: boolean; transfers: boolean; allPdf: boolean };
   googleClientId: string | null;
 }

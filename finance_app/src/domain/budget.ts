@@ -1,7 +1,7 @@
 import { ISODate, addDays, diffDays, formatDate } from './dates';
 import { Cents, formatMoney, roundCents } from './money';
-import { DateRange, FREQUENCY_DAYS, Frequency, PER_LABEL, lengthInDays } from './periods';
-import { AnalysisTx, CategoryMap, allocations, spendingAverages, withDescendants } from './analysis';
+import { DateRange, FREQUENCY_DAYS, Frequency, lengthInDays } from './periods';
+import { AnalysisTx, CategoryMap, allocations, withDescendants } from './analysis';
 import { Recurrence, nextOccurrence, occurrences } from './schedule';
 import { descriptionSimilarity } from './import/duplicates';
 
@@ -26,11 +26,88 @@ export interface Budget {
   lines: BudgetLine[];
   basisStart?: ISODate | null;
   basisEnd?: ISODate | null;
+  /** Added to actual spending to allow for rising prices (CPI). */
+  increasePercent?: number;
+  /** Suggested amounts are rounded up to a multiple of this. */
+  roundToCents?: Cents;
+}
+
+/** Kinds of category that money goes out to. */
+const BUDGET_KINDS = new Set(['expense', 'savings', 'investment']);
+
+/**
+ * What each line covers: its category and everything under it, except subcategories with a line of
+ * their own, so no transaction is counted twice.
+ */
+export function lineCoverage(categoryIds: string[], cats: CategoryMap): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const id of categoryIds) {
+    const ids = withDescendants(id, cats);
+    for (const other of categoryIds) {
+      if (other !== id && ids.has(other)) for (const d of withDescendants(other, cats)) ids.delete(d);
+    }
+    out.set(id, ids);
+  }
+  return out;
+}
+
+export interface SpendingHistoryLine {
+  categoryId: string;
+  /** Actual spending less refunds, as a yearly amount. One-off transactions are left out. */
+  yearCents: Cents;
+  transactionCount: number;
+  oneOffCents: Cents;
 }
 
 /**
- * Propose budget lines from historical spending: each category's average per budget period
- * over the basis range, rounded up to whole dollars. Used for "historical" and "hybrid" budgets.
+ * Actual spending in every category money went to, as a yearly amount. `range` must be the time
+ * the data really covers. A full year is used as it is; anything else is scaled by its length.
+ */
+export function spendingHistory(txs: AnalysisTx[], range: DateRange, cats: CategoryMap, categoryIds: string[]): SpendingHistoryLine[] {
+  const coverage = lineCoverage(categoryIds, cats);
+  const lineOf = new Map<string, string>();
+  for (const [line, ids] of coverage) for (const id of ids) lineOf.set(id, line);
+  const lines = new Map<string, { total: number; count: number; oneOff: number }>();
+  for (const tx of txs) {
+    if (tx.isTransfer || tx.date < range.start || tx.date > range.end) continue;
+    const touched = new Set<string>();
+    for (const a of allocations(tx)) {
+      const line = a.categoryId && BUDGET_KINDS.has(cats.get(a.categoryId)?.kind ?? '') ? lineOf.get(a.categoryId) : undefined;
+      if (!line) continue;
+      const e = lines.get(line) ?? { total: 0, count: 0, oneOff: 0 };
+      if (tx.isOneOff) e.oneOff -= a.amountCents;
+      else {
+        e.total -= a.amountCents;
+        if (!touched.has(line)) e.count++;
+        touched.add(line);
+      }
+      lines.set(line, e);
+    }
+  }
+  const days = lengthInDays(range);
+  const factor = Math.abs(days - 365.5) <= 1 ? 1 : 365.25 / days;
+  return categoryIds.flatMap((id) => {
+    const e = lines.get(id);
+    if (!e || (e.total <= 0 && e.oneOff <= 0)) return [];
+    return [{ categoryId: id, yearCents: Math.max(0, roundCents(e.total * factor)), transactionCount: e.count, oneOffCents: Math.max(0, e.oneOff) }];
+  });
+}
+
+/** A yearly amount as the equivalent for one budget period. */
+export function yearToPeriod(yearCents: Cents, frequency: Frequency): Cents {
+  return roundCents((yearCents * FREQUENCY_DAYS[frequency]) / FREQUENCY_DAYS.annually);
+}
+
+/** A budget amount from actual spending: raised for rising prices, then rounded up. */
+export function suggestBudgetAmount(historicalCents: Cents, increasePercent: number, roundToCents: Cents): Cents {
+  if (historicalCents <= 0) return 0;
+  const raised = Math.max(0, roundCents(historicalCents * (1 + increasePercent / 100)));
+  return Math.ceil(raised / roundToCents) * roundToCents;
+}
+
+/**
+ * Propose budget lines from historical spending: each category's actual spending per budget
+ * period, optionally raised for inflation, rounded up (to whole dollars unless told otherwise).
  */
 export function proposeBudget(
   txs: AnalysisTx[],
@@ -38,20 +115,12 @@ export function proposeBudget(
   cats: CategoryMap,
   frequency: Frequency,
   categoryIds: string[],
-): { lines: BudgetLine[]; explanation: string } {
-  const lines: BudgetLine[] = [];
-  const periodDays = FREQUENCY_DAYS[frequency];
-  for (const id of categoryIds) {
-    const avg = spendingAverages(txs, basis, cats, id, false);
-    const perPeriod = (avg.perDay * periodDays);
-    if (perPeriod <= 0) continue;
-    const rounded = Math.ceil(perPeriod / 100) * 100;
-    lines.push({ categoryId: id, amountCents: rounded, basisCents: roundCents(perPeriod), note: avg.basis.description });
-  }
-  return {
-    lines,
-    explanation: `Each amount is the average spending ${PER_LABEL[frequency]} in that category between ${formatDate(basis.start)} and ${formatDate(basis.end)} (one-off transactions excluded), rounded up to the next whole dollar.`,
-  };
+  opts: { increasePercent?: number; roundToCents?: Cents } = {},
+): BudgetLine[] {
+  return spendingHistory(txs, basis, cats, categoryIds).filter((l) => l.yearCents > 0).map((l) => {
+    const historical = yearToPeriod(l.yearCents, frequency);
+    return { categoryId: l.categoryId, basisCents: historical, amountCents: suggestBudgetAmount(historical, opts.increasePercent ?? 0, opts.roundToCents ?? 100) };
+  });
 }
 
 export interface BudgetRow {
@@ -89,17 +158,7 @@ export function budgetVsActual(
 ): { rows: BudgetRow[]; totals: { budgetCents: Cents; actualCents: Cents; differenceCents: Cents }; elapsedFraction: number | null } {
   const matches = opts.periodMatchesFrequency ?? false;
   const budgeted = new Set(budget.lines.map((l) => l.categoryId));
-  // A line covers its category and descendants, except descendants with their own line.
-  const coverage = new Map<string, Set<string>>();
-  for (const l of budget.lines) {
-    const ids = withDescendants(l.categoryId, cats);
-    for (const other of budget.lines) {
-      if (other.categoryId !== l.categoryId && ids.has(other.categoryId)) {
-        for (const d of withDescendants(other.categoryId, cats)) ids.delete(d);
-      }
-    }
-    coverage.set(l.categoryId, ids);
-  }
+  const coverage = lineCoverage([...budgeted], cats);
   const actual = new Map<string, number>();
   const unbudgeted = new Map<string, number>();
   for (const tx of txs) {
@@ -107,7 +166,7 @@ export function budgetVsActual(
     for (const a of allocations(tx)) {
       const info = a.categoryId ? cats.get(a.categoryId) : undefined;
       const kind = info?.kind ?? (a.amountCents >= 0 ? 'income' : 'expense');
-      if (kind !== 'expense') continue;
+      if (!BUDGET_KINDS.has(kind)) continue;
       let found = false;
       for (const [lineId, ids] of coverage) {
         if (a.categoryId && ids.has(a.categoryId)) {
@@ -116,7 +175,7 @@ export function budgetVsActual(
           break;
         }
       }
-      if (!found) {
+      if (!found && kind === 'expense') {
         const k = a.categoryId ?? '__uncategorised';
         unbudgeted.set(k, (unbudgeted.get(k) ?? 0) - a.amountCents);
       }

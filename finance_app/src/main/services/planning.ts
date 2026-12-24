@@ -1,4 +1,4 @@
-import { Ctx, UserError, analysisTransactions, categoryMap, getSettings, json, listAccounts, num, str, recordChange } from './core';
+import { Ctx, UserError, analysisTransactions, categoryMap, getSettings, json, listAccounts, num, str, recordChange, updateSettings } from './core';
 import { recurringList } from './insights';
 import { listBills } from './budgeting';
 import { ISODate, addDays, addMonths, diffDays, formatDate, isValidDate, minDate } from '../../domain/dates';
@@ -8,7 +8,7 @@ import { CASH_TYPES } from '../../domain/accounts';
 import { Goal, GoalType, projectGoal } from '../../domain/planning/goals';
 import { LoanInput, RepaymentFrequency, compareLoanResults, minimumRepayment, offsetAnnualEffect, simulateDebts, simulateLoan, PayoffOrder } from '../../domain/planning/loans';
 import { TermDeposit, tdLadder, tdSchedule } from '../../domain/planning/termDeposits';
-import { ForecastAssumptions, Scenario, ScenarioChange, Stream, compareScenarios, runForecast, scenarioTemplates } from '../../domain/planning/forecast';
+import { ForecastAssumptions, SAVINGS_INTEREST_ID, Scenario, ScenarioChange, Stream, StreamKind, compareScenarios, runForecast, scenarioTemplates } from '../../domain/planning/forecast';
 import { merchantKey } from '../../domain/categorise/clean';
 import { allocations, dataCoverage } from '../../domain/analysis';
 import { occurrences } from '../../domain/schedule';
@@ -258,6 +258,67 @@ export interface BuiltAssumptions {
   assumptions: ForecastAssumptions;
   provenance: string[];
   warnings: string[];
+  income: IncomeChoice[];
+}
+
+/** An income source and whether it counts as spending money. */
+export interface IncomeChoice {
+  id: string;
+  name: string;
+  kind: StreamKind | 'savings-interest';
+  amountCents: Cents;
+  frequency: Frequency;
+  source: string;
+  counted: boolean;
+  /** Where the money stays when it is not counted. */
+  staysIn: 'savings' | 'investments';
+}
+
+const DIVIDENDS_ID = 'dividends-average';
+
+/** Income kept in savings or investments unless chosen otherwise: what investments and savings earn. */
+const countsByDefault = (kind: IncomeChoice['kind']) => kind !== 'investment-income' && kind !== 'savings-interest';
+
+export function setCashFlowIncome(ctx: Ctx, id: string, counted: boolean): void {
+  updateSettings(ctx, { cashFlowIncome: { ...getSettings(ctx).cashFlowIncome, [id]: counted } });
+}
+
+/** What sort of income a category is, looking up through your own subcategories to the built-in one. */
+function incomeKind(categoryId: string | null, name: string, cats: ReturnType<typeof categoryMap>): { kind: StreamKind; builtIn: string | null } {
+  const KINDS: Record<string, StreamKind> = {
+    'income.salary': 'employment', 'income.contractor': 'business', 'income.sole-trader': 'business', 'income.business': 'business', 'income.government': 'government',
+    'income.dividends': 'investment-income', 'income.interest': 'investment-income',
+  };
+  for (let c = categoryId, depth = 0; c && depth < 5; c = cats.get(c)?.parentId ?? null, depth++) {
+    if (KINDS[c]) return { kind: KINDS[c], builtIn: c };
+  }
+  return { kind: /PAYROLL|SALARY|WAGE/i.test(name) ? 'employment' : 'other-income', builtIn: null };
+}
+
+/**
+ * Dividends that do not arrive on a regular schedule, as a quarterly average of the last 12 months,
+ * so they can be chosen as spending money. Uses dividend transactions, or the dividends recorded
+ * under Investments when there are no transactions for them.
+ */
+function averageDividends(ctx: Ctx, cats: ReturnType<typeof categoryMap>, regular: Set<string>): Stream | null {
+  const today = ctx.today();
+  const since = addDays(addMonths(today, -12), 1);
+  const paid = analysisTransactions(ctx, since, today).filter((t) => !t.isTransfer && t.amountCents > 0 && incomeKind(t.categoryId, '', cats).builtIn === 'income.dividends');
+  const list = paid.length
+    ? paid.filter((t) => !regular.has(`in:${merchantKey(t.description)}`)).map((t) => ({ date: t.date, cents: t.amountCents }))
+    : ctx.db.all('SELECT payment_date, cash_cents FROM dividends WHERE payment_date BETWEEN ? AND ? AND cash_cents > 0', [since, today]).map((r) => ({ date: String(r.payment_date), cents: Number(r.cash_cents) }));
+  if (!list.length) return null;
+  const total = list.reduce((a, x) => a + x.cents, 0);
+  const quarterly = roundCents(total / 4);
+  if (quarterly <= 0) return null;
+  const last = list.map((x) => x.date).sort().at(-1)!;
+  let next = addMonths(last, 3);
+  while (next <= today) next = addMonths(next, 3);
+  return {
+    id: DIVIDENDS_ID, name: regular.size && paid.length > list.length ? 'Other dividends (average)' : 'Dividends (average)', direction: 'in', kind: 'investment-income', fromInvestments: true,
+    amountCents: quarterly, frequency: 'quarterly', startDate: next,
+    source: `${list.length} payment${list.length === 1 ? '' : 's'} totalling ${formatMoney(total)} in the last 12 months, spread evenly over four quarters`,
+  };
 }
 
 /**
@@ -284,15 +345,22 @@ export function buildAssumptions(ctx: Ctx, months = 12): BuiltAssumptions {
   const streams: Stream[] = [];
   const { confirmed, suggested } = recurringList(ctx);
   const incomeSeries = [...confirmed.filter((r) => r.direction === 'in'), ...suggested.filter((r) => r.direction === 'in' && r.confidence === 'high')];
+  const categories = categoryMap(ctx);
+  const interestStreams = new Set<string>();
+  const regularKeys = new Set<string>();
   for (const r of incomeSeries) {
     if (!r.nextExpected) continue;
-    const isWage = r.categoryId === 'income.salary' || /PAYROLL|SALARY|WAGE/i.test(r.name);
+    const { kind, builtIn } = incomeKind(r.categoryId, r.name, categories);
+    regularKeys.add(r.key);
+    if (builtIn === 'income.interest') interestStreams.add(`rec-${r.key}`);
     streams.push({
-      id: `rec-${r.key}`, name: r.name, direction: 'in', kind: isWage ? 'employment' : r.categoryId === 'income.government' ? 'government' : r.categoryId === 'income.dividends' || r.categoryId === 'income.interest' ? 'investment-income' : 'other-income',
+      id: `rec-${r.key}`, name: r.name, direction: 'in', kind, fromInvestments: builtIn === 'income.dividends' || undefined,
       amountCents: r.amountCents, frequency: r.frequency, startDate: r.nextExpected,
       source: `${r.status === 'confirmed' ? 'Confirmed' : 'Detected (not yet confirmed)'} ${r.frequency} deposit, usually ${formatMoney(r.amountCents)} (net, as deposited)`,
     });
   }
+  const dividends = averageDividends(ctx, categories, regularKeys);
+  if (dividends) streams.push(dividends);
   if (!incomeSeries.length) warnings.push('No regular income has been confirmed yet. Confirm your pay on the Recurring screen, or add income to the forecast.');
 
   const bills = listBills(ctx).filter((b) => b.active);
@@ -301,13 +369,21 @@ export function buildAssumptions(ctx: Ctx, months = 12): BuiltAssumptions {
     streams.push({ id: `bill-${b.id}`, name: b.name, direction: 'out', kind: 'bill', amountCents: b.amountCents, frequency: b.frequency, startDate: b.nextDue < today ? today : b.nextDue, source: 'Bill you entered' });
     covered.add(merchantKey(b.matchText || b.name));
   }
+  // The same payment under the bank's wording: a bill matching "BUPA" is also "BUPA HEALTH INSURANCE".
+  const billText = bills.map((b) => (b.matchText || b.name).trim().toUpperCase()).filter((t) => t.length >= 3);
+  const isBill = (text: string) => billText.some((t) => ` ${text.toUpperCase()}`.includes(` ${t}`));
+  const loans = listLoans(ctx);
+  const otherLoans = loans.filter((l) => l.kind !== 'mortgage' && l.repaymentCents);
+  const isLoanRepayment = (cents: number, text: string, categoryId: string | null) =>
+    /\b(LOAN|FINANCE)\b/i.test(`${text} ${categoryId ? categories.get(categoryId)?.name ?? '' : ''}`.replace(/loans/gi, 'loan'))
+    && otherLoans.some((l) => Math.abs(cents) === l.repaymentCents || Math.abs(cents) === l.repaymentCents! + l.extraRepaymentCents);
   for (const r of confirmed.filter((x) => x.direction === 'out' && x.nextExpected)) {
+    if (isBill(r.name) || isBill(r.key.replace(/^out:/, '')) || isLoanRepayment(r.amountCents, r.name, r.categoryId)) continue;
     if (covered.has(r.key.replace(/^out:/, '')) || bills.some((b) => b.name.toUpperCase() === r.name.toUpperCase())) continue;
     streams.push({ id: `rec-${r.key}`, name: r.name, direction: 'out', kind: 'bill', amountCents: r.amountCents, frequency: r.frequency, startDate: r.nextExpected!, source: `Confirmed ${r.frequency} payment` });
     covered.add(r.key.replace(/^out:/, ''));
   }
 
-  const loans = listLoans(ctx);
   const mortgage = loans.find((l) => l.kind === 'mortgage');
   let forecastMortgage: ForecastAssumptions['mortgage'] = null;
   if (mortgage) {
@@ -332,7 +408,7 @@ export function buildAssumptions(ctx: Ctx, months = 12): BuiltAssumptions {
     let count = 0;
     for (const t of txs) {
       if (t.isTransfer || t.isOneOff) continue;
-      if (covered.has(merchantKey(t.description))) continue;
+      if (covered.has(merchantKey(t.description)) || (t.amountCents < 0 && (isBill(t.description) || isLoanRepayment(t.amountCents, t.description, t.categoryId)))) continue;
       for (const a of allocations(t)) {
         const kind = a.categoryId ? cats.get(a.categoryId)?.kind : a.amountCents < 0 ? 'expense' : 'income';
         if (kind !== 'expense') continue;
@@ -354,6 +430,26 @@ export function buildAssumptions(ctx: Ctx, months = 12): BuiltAssumptions {
     warnings.push('No spending history is available for the last six months, so everyday spending is not included.');
   }
 
+  // Interest on savings is worked out from a rate, so interest deposits are not added on top of it.
+  const assumesInterest = s.forecast.savingsInterestPercent > 0 && !forecastMortgage?.offsetIsCash;
+  if (assumesInterest && interestStreams.size) {
+    provenance.push(`Interest you receive (${streams.filter((x) => interestStreams.has(x.id)).map((x) => x.name).join(', ')}) is not listed separately: interest on savings is worked out at ${s.forecast.savingsInterestPercent}% a year on your cash.`);
+    for (let i = streams.length - 1; i >= 0; i--) if (interestStreams.has(streams[i].id)) streams.splice(i, 1);
+  }
+
+  // Which income counts as spending money; the rest stays in savings or investments.
+  const counts = (id: string, kind: IncomeChoice['kind']) => s.cashFlowIncome[id] ?? countsByDefault(kind);
+  for (const x of streams) if (x.direction === 'in' && !counts(x.id, x.kind)) x.kept = true;
+  const income: IncomeChoice[] = streams.filter((x) => x.direction === 'in').map((x) => ({
+    id: x.id, name: x.name, kind: x.kind, amountCents: x.amountCents, frequency: x.frequency, source: x.source ?? '', counted: !x.kept, staysIn: x.fromInvestments ? 'investments' : 'savings',
+  }));
+  if (assumesInterest && startingCash > 0) {
+    income.push({
+      id: SAVINGS_INTEREST_ID, name: 'Interest on savings', kind: 'savings-interest', amountCents: roundCents((startingCash * s.forecast.savingsInterestPercent) / 100 / 12), frequency: 'monthly',
+      source: `Assumed ${s.forecast.savingsInterestPercent}% a year on ${formatMoney(startingCash)} of cash`, counted: counts(SAVINGS_INTEREST_ID, 'savings-interest'), staysIn: 'savings',
+    });
+  }
+
   const deposits = listTermDeposits(ctx);
   const tds = deposits.deposits.filter((t) => t.status === 'active' && t.maturityDate >= today);
   if (deposits.accountsNeedingDetails.length) {
@@ -371,13 +467,14 @@ export function buildAssumptions(ctx: Ctx, months = 12): BuiltAssumptions {
     savingsInterestPercent: s.forecast.savingsInterestPercent,
     investmentReturnPercent: s.forecast.investmentReturnPercent,
     startingInvestmentsCents: brokerage.reduce((a, x) => a + x.balance!.balanceCents, 0),
+    keepSavingsInterest: !counts(SAVINGS_INTEREST_ID, 'savings-interest'),
     streams,
     oneOffs: [],
     termDeposits: tds.map((t) => ({ id: t.id, label: `${t.institution}${t.name ? ` ${t.name}` : ''}`, maturityDate: t.maturityDate, principalCents: t.principalCents, maturityValueCents: t.schedule.maturityValueCents })),
     mortgage: forecastMortgage,
     lowBalanceThresholdCents: s.forecast.lowBalanceThresholdCents,
   };
-  return { assumptions, provenance, warnings };
+  return { assumptions, provenance, warnings, income };
 }
 
 /* ------------------------------ scenarios ------------------------------ */
@@ -466,7 +563,7 @@ export function compareSnapshots(ctx: Ctx, aId: string, bId: string) {
   cmp('Savings interest', `${a.assumptions.savingsInterestPercent}%`, `${b.assumptions.savingsInterestPercent}%`);
   cmp('Investment return', `${a.assumptions.investmentReturnPercent}%`, `${b.assumptions.investmentReturnPercent}%`);
   cmp('Forecast length', `${a.assumptions.months} months`, `${b.assumptions.months} months`);
-  const streamText = (s: ForecastAssumptions) => s.streams.map((x) => `${x.name} ${formatMoney(x.amountCents)} ${x.frequency}`).sort().join('; ');
+  const streamText = (s: ForecastAssumptions) => s.streams.map((x) => `${x.name} ${formatMoney(x.amountCents)} ${x.frequency}${x.kept ? ' (kept)' : ''}`).sort().join('; ');
   cmp('Income and spending items', streamText(a.assumptions), streamText(b.assumptions));
   cmp('Scenario changes', a.changes.length, b.changes.length);
   return {
@@ -482,7 +579,7 @@ export function compareSnapshots(ctx: Ctx, aId: string, bId: string) {
 /* ------------------------------ cash-flow calendar ------------------------------ */
 
 export function cashflowCalendar(ctx: Ctx, days = 90, base?: ForecastAssumptions) {
-  const built = base ? { assumptions: base, provenance: [], warnings: [] } : buildAssumptions(ctx, Math.ceil(days / 30) + 1);
+  const built = base ? { assumptions: base, provenance: [], warnings: [], income: [] } : buildAssumptions(ctx, Math.ceil(days / 30) + 1);
   const a = { ...built.assumptions, months: Math.ceil(days / 30) + 1 };
   const r = runForecast(a);
   const end = addDays(a.startDate, days);
@@ -504,5 +601,6 @@ export function cashflowCalendar(ctx: Ctx, days = 90, base?: ForecastAssumptions
       : 'No scheduled items in this period.',
     warnings: built.warnings,
     provenance: built.provenance,
+    income: built.income,
   };
 }

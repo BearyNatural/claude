@@ -204,10 +204,21 @@ INSERT INTO goal_accounts(goal_id, account_id)
 UPDATE goals SET linked_account_id = NULL;
 `;
 
+/**
+ * Whether a recurring item's category was picked for it, or simply follows its transactions; and how
+ * a budget's suggested amounts were worked out (existing ones: no increase, rounded up to whole dollars).
+ */
+const V4 = `
+ALTER TABLE recurring ADD COLUMN category_chosen INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE budgets ADD COLUMN increase_percent REAL NOT NULL DEFAULT 0;
+ALTER TABLE budgets ADD COLUMN round_to_cents INTEGER NOT NULL DEFAULT 100;
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, description: 'Initial schema', up: (db) => db.exec(V1) },
   { version: 2, description: 'Learning from your documents', up: (db) => db.exec(V2) },
   { version: 3, description: 'Goals that cover several accounts', up: (db) => db.exec(V3) },
+  { version: 4, description: 'Recurring items follow their transactions; budgets remember their CPI increase and rounding', up: (db) => db.exec(V4) },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

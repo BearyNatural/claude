@@ -192,7 +192,7 @@ export function exportCsv(ctx: Ctx, kind: CsvExportKind, range: DateRange): stri
       return toCsv(['Goal', 'Target', 'Saved', 'Target date', 'Contribution', 'Frequency', 'Assumed interest %', 'Projected date'], listGoals(ctx).map((g) => [g.name, g.targetCents / 100, g.currentCents / 100, g.targetDate, g.contributionCents / 100, g.contributionFrequency, g.annualRatePercent, g.projection.projectedDate]));
     case 'forecast': {
       const r = runForecast(buildAssumptions(ctx, 24).assumptions);
-      return toCsv(['Date', 'Cash', 'Investments', 'Term deposits', 'Mortgage', 'Net position'], r.points.map((p) => [p.date, p.cashCents / 100, p.investmentsCents / 100, p.termDepositsCents / 100, p.mortgageCents / 100, p.netPositionCents / 100]));
+      return toCsv(['Date', 'Cash', 'Kept in savings', 'Investments', 'Term deposits', 'Mortgage', 'Net position'], r.points.map((p) => [p.date, p.cashCents / 100, p.keptSavingsCents / 100, p.investmentsCents / 100, p.termDepositsCents / 100, p.mortgageCents / 100, p.netPositionCents / 100]));
     }
     case 'accounts':
       return toCsv(['Account', 'Type', 'Institution', 'Status', 'Balance', 'Balance source', 'As at'], listAccounts(ctx).map((a) => [a.name, ACCOUNT_TYPE_LABEL[a.type], a.institution, a.status, a.balance ? a.balance.balanceCents / 100 : null, a.balance ? VALUE_SOURCE_LABEL[a.balance.source] : '', a.balance?.date ?? '']));

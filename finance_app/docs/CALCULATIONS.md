@@ -39,11 +39,16 @@ Transactions are grouped by direction and a merchant key (the cleaned first word
 - Confidence is *high* when ≥ 90% of gaps fit, the amount is steady and there are ≥ 4 payments; *medium* at ≥ 75%; otherwise *low*.
 - A likely **subscription** is a steady outgoing payment in a subscription category, or a steady monthly/four-weekly/annual payment under $200.
 
+The **category** comes from the latest three payments (the most common, or the latest if all differ), so correcting recent transactions corrects the recurring item too, even after it was confirmed. A category you pick for the item itself is kept.
+
 Nothing is treated as recurring until you confirm it. Confirmed items show the next expected date and, if an expected payment was not seen for more than 3 days, *"Not seen on <date>"*.
 
 ## Budgets
 
-- **Historical proposal:** each category's average per budget period over the basis range (using the averaging above), rounded **up** to whole dollars. **Manual** budgets are entered directly; **hybrid** starts from the proposal and lets you change any line.
+- **Actually spent:** a new budget lists every category money went to (spending, savings and investments), less refunds. Transfers and one-off purchases are left out; a one-off amount is noted beside its category. By default it covers the latest 12 months of data, counted back from the last transaction rather than from today, so 12 monthly bills are 12 payments. A full year is used exactly as it is; a shorter time is scaled to a year by its number of days, and the screen says so. The yearly amount × days in the budget period ÷ 365.25 gives the amount per period.
+- **Suggested amount** = actually spent × (1 + CPI %), rounded **up** to the next $1, $10 or $100. The CPI percentage starts from the forecast's inflation assumption. An amount you type stays as typed when the percentage or rounding changes.
+- **No double counting:** a line covers its category and everything under it, except subcategories that have their own line.
+- A saved budget keeps the figures it was saved with until you change its dates or choose *Use my latest 12 months*.
 - **Showing a budget for a different period length** (e.g. a monthly budget in a week view): amount × days in the viewed period ÷ days in the budget frequency.
 - **Allocated to date** (for an in-progress period) = amount × fraction of the period elapsed.
 - **Difference** = allocated − actual, described neutrally: *"Takeaway was $21.80 below the amount allocated."*
@@ -55,14 +60,19 @@ Nothing is treated as recurring until you confirm it. Confirmed items show the n
 A day-by-day projection from today, for up to 50 years:
 
 - **Starting cash:** the latest known balances of cash accounts (transaction, savings, offset), with the date they are known to.
-- **Streams:** confirmed recurring income (as deposited — net of tax), bills, confirmed recurring payments, loan repayments, and **everyday spending** = expense spending over the last six months not already covered by a bill or recurring item, averaged per week. Each stream has its source listed.
+- **Streams:** confirmed recurring income (as deposited — net of tax), bills, confirmed recurring payments, loan repayments, and **everyday spending** = expense spending over the last six months not already covered by a bill or recurring item, averaged per week. A bill's matching text finds the same payment under the bank's wording, and repayments of a loan you entered are matched by amount and name, so neither is counted a second time. Each stream has its source listed.
+- **Type of income** comes from its category, looking up through your own subcategories: Salary & wages is pay; contractor, sole trader and business income is business income; dividends and interest are investment income.
+- **Which income is spending money** is your choice, saved and used by the cash-flow calendar, forecast and scenarios. By default dividends and interest are not counted and everything else is. Income that is not counted:
+  - *Dividends* stay invested. The investment return already includes them, so nothing is added; when they are counted, cash rises and investments fall by the same amount.
+  - *Interest and other income* build up in a separate **kept in savings** balance, which earns the savings rate and is part of net position but not of cash.
+- **Dividends** that do not arrive on a regular schedule are the total of the last 12 months spread over four quarters. Interest deposits are not listed as well as the assumed savings interest.
 - **Growth:** spending grows with the inflation assumption, employment income with the wage-growth assumption, applied on each anniversary of the start date (amount × (1 + rate)^years). Defaults: inflation 3%, wage growth 0%, savings interest 4.2%, investment return 5% — all editable and shown.
 - **Savings interest** accrues daily on positive cash that is not sitting in a mortgage offset, and is credited at month end.
 - **Mortgage with offset:** when the mortgage has an offset account, the projected cash balance is treated as the offset: interest accrues daily on (loan balance − cash) × rate ÷ 365 and is charged monthly; repayments reduce both cash and the loan.
 - **Term deposits** return principal plus interest to cash on maturity.
-- **Investments** grow daily at (1 + return)^(1/365) − 1.
-- **Outputs:** cash, investments, term deposits, mortgage and net position (cash + investments + term deposits − mortgage; property and other assets are excluded), the lowest cash point and date, and the first dates cash falls below zero or below your low-balance marker.
-- **Scenarios** are lists of changes on top of the same assumptions: stop or change income (by stream or type), change spending by a percentage, one-off amounts, new streams, mortgage rate or repayment changes, savings rate changes, and assumption overrides. Starter scenarios (current path, career break, reduced hours, retirement, property purchase, mortgage rate change, major purchase) are editable examples, not suggestions. **Comparisons** list outcomes side by side and never rank them.
+- **Investments** grow daily at (1 + return)^(1/365) − 1. The return covers growth and dividends together.
+- **Outputs:** cash, kept savings, investments, term deposits, mortgage and net position (cash + kept savings + investments + term deposits − mortgage; property and other assets are excluded), the lowest cash point and date, and the first dates cash falls below zero or below your low-balance marker.
+- **Scenarios** are lists of changes on top of the same assumptions: stop or change income (by stream or type), change spending by a percentage, one-off amounts, new streams, mortgage rate or repayment changes, savings rate changes, kept dividends and interest becoming spending money from a date (with what was kept in savings until then), and assumption overrides. Starter scenarios (current path, career break, reduced hours, retirement, property purchase, mortgage rate change, major purchase) are editable examples, not suggestions. **Comparisons** list outcomes side by side and never rank them.
 - **Snapshots** save a forecast's result so a later forecast can be compared with what was expected.
 
 ## Mortgages, loans and debts

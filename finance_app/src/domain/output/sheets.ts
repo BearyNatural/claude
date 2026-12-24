@@ -233,14 +233,14 @@ export function taxSheet(fyLabel: string, lines: { label: string; amountCents: C
   };
 }
 
-export function forecastSheet(name: string, points: { date: ISODate; cashCents: Cents; investmentsCents: Cents; termDepositsCents: Cents; mortgageCents: Cents; netPositionCents: Cents }[], assumptions: string[]): Sheet {
+export function forecastSheet(name: string, points: { date: ISODate; cashCents: Cents; keptSavingsCents: Cents; investmentsCents: Cents; termDepositsCents: Cents; mortgageCents: Cents; netPositionCents: Cents }[], assumptions: string[]): Sheet {
   return {
     name,
     freezeHeader: true,
-    columns: [{ header: 'Date', format: 'date' }, { header: 'Cash', format: 'currency' }, { header: 'Investments', format: 'currency' }, { header: 'Term deposits', format: 'currency' }, { header: 'Mortgage', format: 'currency' }, { header: 'Net position', format: 'currency' }],
+    columns: [{ header: 'Date', format: 'date' }, { header: 'Cash', format: 'currency' }, { header: 'Kept in savings', format: 'currency' }, { header: 'Investments', format: 'currency' }, { header: 'Term deposits', format: 'currency' }, { header: 'Mortgage', format: 'currency' }, { header: 'Net position', format: 'currency' }],
     rows: points.map((p, i) => {
       const n = i + 2;
-      return [date(p.date), money(p.cashCents), money(p.investmentsCents), money(p.termDepositsCents), money(p.mortgageCents), formula(`B${n}+C${n}+D${n}-E${n}`, 'currency')];
+      return [date(p.date), money(p.cashCents), money(p.keptSavingsCents), money(p.investmentsCents), money(p.termDepositsCents), money(p.mortgageCents), formula(`B${n}+C${n}+D${n}+E${n}-F${n}`, 'currency')];
     }),
     notes: ['Forecast under the assumptions below — not a prediction.', ...assumptions],
   };

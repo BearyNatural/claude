@@ -47,15 +47,20 @@ export interface RecurringDTO {
   explanation: string;
 }
 
+function detectedSeries(ctx: Ctx): RecurringCandidate[] {
+  const txs = analysisTransactions(ctx, addMonths(ctx.today(), -18)).filter((t) => !t.isTransfer);
+  return detectRecurring(txs.map((t) => ({ id: t.id, date: t.date, amountCents: t.amountCents, description: t.description, categoryId: t.categoryId, accountId: t.accountId })), ctx.today());
+}
+
 export function recurringList(ctx: Ctx): { confirmed: RecurringDTO[]; suggested: RecurringDTO[] } {
   const cats = categoryMap(ctx);
   const saved = ctx.db.all('SELECT * FROM recurring');
   const savedKeys = new Map(saved.map((r) => [String(r.match_key), r]));
-  const txs = analysisTransactions(ctx, addMonths(ctx.today(), -18)).filter((t) => !t.isTransfer);
-  const found = detectRecurring(txs.map((t) => ({ id: t.id, date: t.date, amountCents: t.amountCents, description: t.description, categoryId: t.categoryId, accountId: t.accountId })), ctx.today());
+  const found = detectedSeries(ctx);
   const foundByKey = new Map(found.map((f) => [f.key, f]));
   const toDTO = (f: RecurringCandidate | null, r: Record<string, unknown> | null): RecurringDTO => {
-    const categoryId = str(r?.category_id) ?? f?.categoryId ?? null;
+    // The category follows the transactions, so correcting them is enough, unless one was picked for this item.
+    const categoryId = bool(r?.category_chosen) ? str(r?.category_id) : f?.categoryId ?? str(r?.category_id);
     const freq = (r?.frequency as Frequency) ?? f!.frequency;
     const amount = num(r?.amount_cents) ?? f!.typicalAmountCents;
     const lastSeen = f?.lastDate ?? str(r?.last_seen);
@@ -90,11 +95,13 @@ export function recurringList(ctx: Ctx): { confirmed: RecurringDTO[]; suggested:
 export function confirmRecurring(ctx: Ctx, input: { key: string; name: string; direction: 'in' | 'out'; frequency: Frequency; amountCents: number; amountVaries: boolean; nextExpected: ISODate | null; lastSeen: ISODate | null; categoryId: string | null; accountId: string | null; isSubscription: boolean }): string {
   const existing = ctx.db.get('SELECT id FROM recurring WHERE match_key = ?', [input.key]);
   const id = existing ? String(existing.id) : ctx.id();
-  ctx.db.run(`INSERT INTO recurring(id, name, match_key, direction, frequency, amount_cents, amount_varies, next_expected, last_seen, category_id, account_id, is_subscription, status, created_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?, 'confirmed', ?)
+  const detected = detectedSeries(ctx).find((f) => f.key === input.key)?.categoryId ?? null;
+  const chosen = input.categoryId !== null && input.categoryId !== detected;
+  ctx.db.run(`INSERT INTO recurring(id, name, match_key, direction, frequency, amount_cents, amount_varies, next_expected, last_seen, category_id, account_id, is_subscription, category_chosen, status, created_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?, 'confirmed', ?)
     ON CONFLICT(id) DO UPDATE SET name=excluded.name, frequency=excluded.frequency, amount_cents=excluded.amount_cents, amount_varies=excluded.amount_varies,
-      next_expected=excluded.next_expected, category_id=excluded.category_id, account_id=excluded.account_id, is_subscription=excluded.is_subscription, status='confirmed'`,
-    [id, input.name, input.key, input.direction, input.frequency, Math.abs(input.amountCents), input.amountVaries ? 1 : 0, input.nextExpected, input.lastSeen, input.categoryId, input.accountId, input.isSubscription ? 1 : 0, ctx.now()]);
+      next_expected=excluded.next_expected, category_id=excluded.category_id, account_id=excluded.account_id, is_subscription=excluded.is_subscription, category_chosen=excluded.category_chosen, status='confirmed'`,
+    [id, input.name, input.key, input.direction, input.frequency, Math.abs(input.amountCents), input.amountVaries ? 1 : 0, input.nextExpected, input.lastSeen, input.categoryId, input.accountId, input.isSubscription ? 1 : 0, chosen ? 1 : 0, ctx.now()]);
   recordChange(ctx, 'recurring', id, 'confirmed', null, `${input.name} ${input.frequency}`, 'Confirmed by you');
   ctx.changed('recurring');
   return id;
@@ -169,7 +176,8 @@ export function upcoming(ctx: Ctx, days = 30): UpcomingItem[] {
 
 /* ------------------------------ analysis ------------------------------ */
 
-function coverageFor(ctx: Ctx, range: DateRange): DateRange | null {
+/** The part of a period there is data for. */
+export function coverageFor(ctx: Ctx, range: DateRange): DateRange | null {
   const txs = analysisTransactions(ctx, range.start, range.end);
   const stmts = ctx.db.all('SELECT period_start, period_end FROM imports WHERE period_start IS NOT NULL').map((r) => ({ start: String(r.period_start), end: String(r.period_end) }));
   return dataCoverage(txs, range, stmts);

@@ -306,7 +306,7 @@ export function seedDemo(ctx: Ctx): void {
     const proposal = proposeLines(ctx, 'monthly', basis, 'leaf');
     saveBudget(ctx, {
       name: 'Monthly household budget', method: 'hybrid', frequency: 'monthly', basisStart: basis.start, basisEnd: basis.end,
-      lines: proposal.lines.filter((l) => !l.categoryId.startsWith('transfers')).map((l) => ({ categoryId: l.categoryId, amountCents: l.categoryId === 'food.groceries' ? 90000 : l.amountCents, basisCents: l.basisCents })),
+      lines: proposal.filter((l) => !l.categoryId.startsWith('transfers')).map((l) => ({ categoryId: l.categoryId, amountCents: l.categoryId === 'food.groceries' ? 90000 : l.amountCents, basisCents: l.basisCents })),
     });
 
     saveSinkingFund(ctx, { id: '', name: 'Car registration', targetCents: 96000, savedCents: 40000, dueDate: nextQ([3], 10), categoryId: 'transport.registration', repeat: 'annually' });

@@ -311,6 +311,13 @@ table.table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
 .table tr[aria-selected='true'] { background: var(--accent-soft); }
 .table td.num, .table th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .table tfoot td { font-weight: 600; background: var(--surface-2); }
+.budget-table td { vertical-align: middle; }
+.budget-table th:last-child { width: 215px; }
+.budget-table .input-money { width: 140px; margin-left: auto; }
+.budget-table .input-money .input { text-align: right; }
+.dialog:has(.budget-table) .form-actions { position: sticky; bottom: -20px; margin: 12px -22px -20px; padding: 12px 22px; background: var(--surface); border-top: 1px solid var(--border); align-items: center; z-index: 2; }
+.budget-table th:nth-child(3) { text-align: right; }
+.budget-table .group-row th, .budget-table .group-row td { position: static; background: var(--surface-2); font-weight: 600; color: var(--text); }
 .table-sort { background: none; border: 0; padding: 0; cursor: pointer; font-weight: 600; color: inherit; }
 
 /* ---------- badges, callouts ---------- */

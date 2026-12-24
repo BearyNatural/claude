@@ -2,6 +2,16 @@
 
 Releases are on the [GitHub releases page](https://github.com/BearyNatural/claude/releases) (tags `finance_app-v<version>-build<n>`, marked as pre-releases while Geranium is at 0.x).
 
+## 0.9.5 — 24 December 2026
+
+- **Budgets start from what you actually spent.** A new budget lists every category money went to, with the actual amount beside an editable budget amount. There is no need to pick categories one by one. Remove any you don't want, put them back with one click, or add any other category.
+- **CPI increase and rounding.** Budget amounts are your actual spending plus a CPI percentage you set, rounded up to the next $1, $10 or $100. Changing either updates every amount except those you typed yourself. Works for every budget period, including annual.
+- Actual spending comes from the latest 12 months of your data unless you choose another time. Fixed: with less history than the time chosen, averages came out too low; spending could be counted twice when a category and its subcategory both had transactions; money put into savings or investments never showed as spent against its budget line; and an annual budget could not be viewed by financial year after switching away.
+- **Fixed: pay shown as "Investment income" in the cash flow.** A recurring item kept the category it had when you confirmed it. It now follows the category of its latest transactions. Confirmed recurring items also have an **Edit** button.
+- **Choose which income is spending money.** On the Cash-flow calendar and Forecast screens, tick the income you live on. Dividends and interest are no longer counted unless you tick them: they stay in your investments and savings, and still count towards your net position. The choice is saved and used by the calendar, forecast and scenarios.
+- **Retirement scenario:** pay stops, and the dividends and interest you were keeping become spending money from the date you set. The dates of any scenario change can now be edited.
+- Fixed: a bill, or a repayment on a loan you had entered, could be counted again as a recurring payment or as everyday spending, making projected spending too high.
+
 ## 0.9.4 — 23 December 2026
 
 - **Term deposit accounts now appear on the Term deposits screen.** An account whose type is Term deposit is listed there with its balance, ready for its rate and maturity date. Its institution, name, balance and date are filled in for you.

@@ -3,12 +3,13 @@ import { useApi } from '../lib/api';
 import { useApp } from '../lib/app';
 import { Badge, Callout, Card, DataTable, DateText, Explain, Loading, Money, Page, Segmented, StatusBadge } from '../components/ui';
 import { LineChart } from '../components/charts';
+import { INCOME_KIND_LABEL, IncomeChoices } from '../components/income';
 import { formatDate } from '@domain/dates';
 
 const KIND_LABEL: Record<string, string> = {
-  employment: 'Pay', business: 'Business income', 'investment-income': 'Investment income', government: 'Government payment', 'super-income': 'Super income', 'other-income': 'Income',
+  ...INCOME_KIND_LABEL, 'kept-savings': 'Savings',
   bill: 'Bill', living: 'Everyday spending', 'loan-repayment': 'Loan repayment', 'investment-contribution': 'Investment', 'other-expense': 'Spending', 'one-off': 'One-off',
-  'td-maturity': 'Term deposit', 'savings-interest': 'Interest (assumed)', 'mortgage-repayment': 'Mortgage',
+  'td-maturity': 'Term deposit', 'mortgage-repayment': 'Mortgage',
 };
 
 export function CalendarScreen() {
@@ -32,6 +33,7 @@ export function CalendarScreen() {
           <p>This is a forecast from scheduled and recurring items and average everyday spending. It changes when you confirm recurring items, add bills or import new statements. Change the assumptions on the Forecast screen.</p>
         </Explain>
       </Card>
+      <IncomeChoices income={c.income} />
       <Card title="Scheduled items" actions={<><button className="btn btn-sm" onClick={() => setShowAll((s) => !s)}>{showAll ? 'Hide everyday spending' : 'Show everyday spending'}</button><button className="btn btn-sm" onClick={() => navigate('forecast')}>Change assumptions</button></>}>
         <DataTable rows={events} rowKey={(e) => `${e.date}-${e.label}-${e.amountCents}`} maxHeight={600} columns={[
           { key: 'd', header: 'Date', render: (e) => <DateText date={e.date} /> },

@@ -91,6 +91,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   lastBackupAt: null,
   dashboardSections: ['period', 'accounts', 'upcoming', 'spending', 'budget', 'goals', 'warnings'].map((id) => ({ id, visible: true })),
   forecast: { inflationPercent: 3, wageGrowthPercent: 0, savingsInterestPercent: 4.2, investmentReturnPercent: 5, lowBalanceThresholdCents: 100000 },
+  cashFlowIncome: {},
   staging: { lowConfidence: true, duplicates: true, transfers: true, allPdf: true },
   googleClientId: null,
 };

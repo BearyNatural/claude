@@ -237,7 +237,7 @@ export function NumberField({ label, value, onChange, hint, step = 'any', min, m
 }
 
 /** Money input in dollars; value is cents. */
-export function MoneyField({ label, cents, onChange, hint, allowNegative }: { label: string; cents: number | null; onChange: (c: number | null) => void; hint?: ReactNode; allowNegative?: boolean }) {
+export function MoneyField({ label, cents, onChange, hint, allowNegative, hideLabel }: { label: string; cents: number | null; onChange: (c: number | null) => void; hint?: ReactNode; allowNegative?: boolean; hideLabel?: boolean }) {
   const id = useId();
   const [text, setText] = useState(cents === null ? '' : (cents / 100).toFixed(2));
   const [err, setErr] = useState<string | null>(null);
@@ -247,7 +247,7 @@ export function MoneyField({ label, cents, onChange, hint, allowNegative }: { la
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cents]);
   return (
-    <Field label={label} hint={hint} error={err} htmlFor={id}>
+    <Field label={label} hint={hint} error={err} htmlFor={id} hideLabel={hideLabel}>
       <div className="input-money">
         <span aria-hidden="true">$</span>
         <input id={id} className="input num" inputMode="decimal" value={text}

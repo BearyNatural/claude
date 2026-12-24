@@ -18,13 +18,13 @@ function ConfirmDialog({ item, onClose }: { item: Rec; onClose: () => void }) {
     onClose();
   });
   return (
-    <Dialog title="Confirm recurring item" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" onClick={() => save.run()}>Confirm</button></>}>
+    <Dialog title={item.id ? 'Edit recurring item' : 'Confirm recurring item'} onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" onClick={() => save.run()}>{item.id ? 'Save' : 'Confirm'}</button></>}>
       <p className="muted small">{item.explanation}</p>
       <div className="form-grid">
         <TextField label="Name" value={name} onChange={setName} />
         <SelectField label="How often" value={frequency} onChange={setFreq} options={Object.entries(FREQUENCY_LABEL).map(([value, label]) => ({ value: value as Frequency, label }))} />
         <MoneyField label={item.amountVaries ? 'Usual amount (it varies)' : 'Amount'} cents={amount} onChange={setAmount} />
-        <CategorySelect value={categoryId} onChange={setCat} />
+        <CategorySelect value={categoryId} onChange={setCat} allowNone={false} hint="Follows your transactions unless you pick a different one here." />
       </div>
       {item.direction === 'out' && <Checkbox label="This is a subscription or membership" checked={sub} onChange={setSub} />}
       <ErrorText error={save.error} />
@@ -47,7 +47,7 @@ export function Recurring() {
     { key: 'l', header: 'Last', render: (r: Rec) => <span><DateText date={r.lastSeen} />{r.missedSince && <div className="muted small">Not seen on <DateText date={r.missedSince} /></div>}</span> },
     { key: 'x', header: 'Next expected', render: (r: Rec) => <DateText date={r.nextExpected} /> },
     { key: 'c', header: '', render: (r: Rec) => confirmed
-      ? <button className="btn btn-ghost btn-sm" onClick={() => api('recurring.remove', { id: r.id! })}>Stop tracking</button>
+      ? <span className="row"><button className="btn btn-sm" onClick={() => setConfirming(r)}>Edit</button><button className="btn btn-ghost btn-sm" onClick={() => api('recurring.remove', { id: r.id! })}>Stop tracking</button></span>
       : <span className="row"><button className="btn btn-sm btn-primary" onClick={() => setConfirming(r)}>Confirm</button><button className="btn btn-sm" onClick={() => api('recurring.dismiss', { key: r.key, name: r.name })}>Not recurring</button></span> },
   ];
   return (

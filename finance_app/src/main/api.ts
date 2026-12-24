@@ -61,6 +61,7 @@ const streamSchema = z.object({
   id: z.string(), name: z.string().max(200), direction: z.enum(['in', 'out']),
   kind: z.enum(['employment', 'business', 'investment-income', 'government', 'super-income', 'other-income', 'bill', 'living', 'loan-repayment', 'investment-contribution', 'other-expense']),
   amountCents: cents.nonnegative(), frequency: freq, startDate: iso, endDate: iso.nullable().optional(), growthPercent: z.number().nullable().optional(), source: z.string().optional(),
+  kept: z.boolean().optional(), fromInvestments: z.boolean().optional(),
 });
 const changeSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('stop-income'), date: iso, streamIds: z.array(z.string()).optional(), kinds: z.array(z.string()).optional() }),
@@ -71,6 +72,7 @@ const changeSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('mortgage-rate'), date: iso, annualRatePercent: z.number().min(0).max(40) }),
   z.object({ type: z.literal('mortgage-repayment'), date: iso, repaymentCents: cents.nonnegative() }),
   z.object({ type: z.literal('savings-rate'), date: iso, annualRatePercent: z.number().min(0).max(40) }),
+  z.object({ type: z.literal('use-kept-income'), date: iso }),
 ]);
 const scenarioSchema = z.object({
   id: z.string(), name: z.string().max(200), description: z.string().max(2000).nullable().optional(), changes: z.array(changeSchema),
@@ -79,7 +81,7 @@ const scenarioSchema = z.object({
 const assumptionsSchema = z.object({
   startDate: iso, months: z.number().int().min(1).max(600), startingCashCents: cents, startingCashAsOf: iso.nullable(), startingCashNote: z.string(),
   inflationPercent: z.number().min(-20).max(50), wageGrowthPercent: z.number().min(-50).max(50), savingsInterestPercent: z.number().min(0).max(40),
-  investmentReturnPercent: z.number().min(-50).max(50), startingInvestmentsCents: cents, streams: z.array(streamSchema),
+  investmentReturnPercent: z.number().min(-50).max(50), startingInvestmentsCents: cents, keepSavingsInterest: z.boolean().optional(), streams: z.array(streamSchema),
   oneOffs: z.array(z.object({ id: z.string(), date: iso, amountCents: cents, label: z.string().max(200) })),
   termDeposits: z.array(z.object({ id: z.string(), label: z.string(), maturityDate: iso, principalCents: cents, maturityValueCents: cents })),
   mortgage: z.object({ balanceCents: cents, annualRatePercent: z.number(), repaymentCents: cents, frequency: z.enum(['weekly', 'fortnightly', 'monthly']), firstRepaymentDate: iso, offsetIsCash: z.boolean() }).nullable().optional(),
@@ -258,8 +260,8 @@ export function buildRegistry({ state, platform }: Deps) {
 
     /* ---------- budgeting ---------- */
     'budgets.list': m(none, () => bud.listBudgets(ctx())),
-    'budgets.propose': m(z.object({ frequency: freq, basis: range, level: z.enum(['top', 'leaf']) }), (i) => bud.proposeLines(ctx(), i.frequency as never, i.basis, i.level)),
-    'budgets.save': m(z.object({ id: z.string().optional(), name: z.string().min(1).max(100), method: z.enum(['historical', 'manual', 'hybrid']), frequency: freq, basisStart: iso.nullable().optional(), basisEnd: iso.nullable().optional(), lines: z.array(z.object({ categoryId: id, amountCents: cents.nonnegative(), basisCents: cents.nullable().optional(), note: nullableStr })), makeActive: z.boolean().optional() }), (b) => bud.saveBudget(ctx(), b as never)),
+    'budgets.history': m(z.object({ basis: range.nullable(), level: z.enum(['top', 'leaf']) }), (i) => bud.budgetHistory(ctx(), i.basis, i.level)),
+    'budgets.save': m(z.object({ id: z.string().optional(), name: z.string().min(1).max(100), method: z.enum(['historical', 'manual', 'hybrid']), frequency: freq, basisStart: iso.nullable().optional(), basisEnd: iso.nullable().optional(), increasePercent: z.number().min(-50).max(100).optional(), roundToCents: z.number().int().positive().max(10_000_00).optional(), lines: z.array(z.object({ categoryId: id, amountCents: cents.nonnegative(), basisCents: cents.nullable().optional(), note: nullableStr })), makeActive: z.boolean().optional() }), (b) => bud.saveBudget(ctx(), b as never)),
     'budgets.delete': m(z.object({ id }), (i) => bud.deleteBudget(ctx(), i.id)),
     'budgets.report': m(z.object({ budgetId: id, kind: periodKind.optional(), anchor: iso.optional() }), (i) => bud.budgetReport(ctx(), i.budgetId, i.kind, i.anchor)),
     'bills.list': m(none, () => bud.listBills(ctx())),
@@ -291,6 +293,7 @@ export function buildRegistry({ state, platform }: Deps) {
     'calculators.super': m(z.object({ startingBalanceCents: cents.nonnegative(), annualConcessionalCents: cents.nonnegative(), contributionsTaxPercent: z.number().min(0).max(50), annualNonConcessionalCents: cents.nonnegative(), returnPercent: z.number().min(-20).max(30), annualFeesCents: cents.nonnegative(), years: z.number().int().min(1).max(60), contributionGrowthPercent: z.number().min(-10).max(20) }), (i) => tax.superProjection(i)),
 
     'forecast.assumptions': m(z.object({ months: z.number().int().min(1).max(600) }), (i) => plan.buildAssumptions(ctx(), i.months)),
+    'forecast.setIncome': m(z.object({ id: z.string().min(1).max(300), counted: z.boolean() }), (i) => plan.setCashFlowIncome(ctx(), i.id, i.counted)),
     'forecast.run': m(z.object({ assumptions: assumptionsSchema, scenario: scenarioSchema.nullable().optional() }), (i) => runForecast(i.assumptions as never, (i.scenario ?? null) as Scenario | null)),
     'forecast.calendar': m(z.object({ days: z.number().int().min(7).max(400) }), (i) => plan.cashflowCalendar(ctx(), i.days)),
     'scenarios.list': m(none, () => plan.listScenarios(ctx())),

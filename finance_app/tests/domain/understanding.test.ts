@@ -290,8 +290,8 @@ describe('budgets', () => {
   it('proposes a historical budget', () => {
     const hist = [tx('a', '2026-06-01', -20000, 'food.groceries'), tx('b', '2026-06-30', -40000, 'food.groceries')];
     const p = proposeBudget(hist, { start: '2026-06-01', end: '2026-06-30' }, cats, 'monthly', ['food.groceries', 'transport.fuel']);
-    expect(p.lines).toHaveLength(1);
-    expect(p.lines[0].amountCents).toBe(Math.ceil((60000 / 30) * (365.25 / 12) / 100) * 100);
+    expect(p).toHaveLength(1);
+    expect(p[0].amountCents).toBe(Math.ceil((60000 / 30) * (365.25 / 12) / 100) * 100);
   });
 
   it('plans sinking funds', () => {

@@ -1,8 +1,9 @@
 import { Ctx, UserError, analysisTransactions, bool, categoryMap, num, str, recordChange } from './core';
-import { periodOptions } from './insights';
+import { coverageFor, periodOptions } from './insights';
 import { ISODate, addMonths, addDays, isValidDate } from '../../domain/dates';
-import { Frequency, periodContaining, PeriodKind, FREQUENCIES, DateRange } from '../../domain/periods';
-import { Budget, BudgetMethod, advanceBill, budgetVsActual, findBillPayment, proposeBudget, sinkingFundPlan, Bill, SinkingFund } from '../../domain/budget';
+import { Frequency, periodContaining, PeriodKind, FREQUENCIES, DateRange, intersect, lengthInDays } from '../../domain/periods';
+import { Budget, BudgetMethod, advanceBill, budgetVsActual, findBillPayment, proposeBudget, sinkingFundPlan, spendingHistory, Bill, SinkingFund } from '../../domain/budget';
+import { AnalysisTx, CategoryMap, allocations } from '../../domain/analysis';
 import { BillDTO } from '../../shared/types';
 
 /* ------------------------------ budgets ------------------------------ */
@@ -17,6 +18,8 @@ function loadBudget(ctx: Ctx, id: string): Budget {
     frequency: b.frequency as Frequency,
     basisStart: str(b.basis_start),
     basisEnd: str(b.basis_end),
+    increasePercent: Number(b.increase_percent),
+    roundToCents: Number(b.round_to_cents),
     lines: ctx.db.all('SELECT * FROM budget_lines WHERE budget_id = ?', [id]).map((l) => ({ categoryId: String(l.category_id), amountCents: Number(l.amount_cents), basisCents: num(l.basis_cents), note: str(l.note) })),
   };
 }
@@ -25,27 +28,49 @@ export function listBudgets(ctx: Ctx) {
   return ctx.db.all('SELECT * FROM budgets ORDER BY is_active DESC, created_at DESC').map((b) => ({ ...loadBudget(ctx, String(b.id)), isActive: bool(b.is_active), createdAt: String(b.created_at) }));
 }
 
-/** Expense categories that had spending in the basis period (used to propose a historical budget). */
-function spentCategories(ctx: Ctx, basis: DateRange, level: 'top' | 'leaf'): string[] {
-  const cats = categoryMap(ctx);
+/** Categories that money went to in the period, or the main group each belongs to. */
+function spentCategories(txs: AnalysisTx[], cats: CategoryMap, level: 'top' | 'leaf'): string[] {
   const ids = new Set<string>();
-  for (const t of analysisTransactions(ctx, basis.start, basis.end)) {
+  for (const t of txs) {
     if (t.isTransfer) continue;
-    for (const a of t.splits?.length ? t.splits : [{ categoryId: t.categoryId, amountCents: t.amountCents }]) {
+    for (const a of allocations(t)) {
       if (!a.categoryId || a.amountCents >= 0) continue;
-      let id: string | null = a.categoryId;
-      if (level === 'top') while (id && cats.get(id)?.parentId) id = cats.get(id)!.parentId;
-      if (id && cats.get(id)?.kind === 'expense') ids.add(id);
+      let id: string = a.categoryId;
+      for (let up = cats.get(id)?.parentId; level === 'top' && up; up = cats.get(id)?.parentId) id = up;
+      ids.add(id);
     }
   }
-  return [...ids];
+  // In the same order as category lists everywhere else.
+  return [...cats.keys()].filter((id) => ids.has(id));
 }
 
+/**
+ * The part of a period there is data for. Without a period: the latest 12 months of data, counted back
+ * from the last transaction rather than today, so a year of monthly bills has all 12 in it.
+ */
+function dataRange(ctx: Ctx, requested: DateRange | null): DateRange {
+  const today = ctx.today();
+  const data = coverageFor(ctx, { start: '1900-01-01', end: today });
+  const end = data?.end ?? today;
+  const wanted = requested ?? { start: addDays(addMonths(end, -12), 1), end };
+  return (data && intersect(data, wanted)) ?? wanted;
+}
+
+/** What was actually spent in every category, as yearly amounts, from the part of the period there is data for. */
+export function budgetHistory(ctx: Ctx, requested: DateRange | null, level: 'top' | 'leaf') {
+  const cats = categoryMap(ctx);
+  const range = dataRange(ctx, requested);
+  const txs = analysisTransactions(ctx, range.start, range.end);
+  const uncategorised = txs.filter((t) => !t.isTransfer).flatMap((t) => allocations(t)).filter((a) => !a.categoryId && a.amountCents < 0).reduce((sum, a) => sum - a.amountCents, 0);
+  return { range, days: lengthInDays(range), lines: spendingHistory(txs, range, cats, spentCategories(txs, cats, level)), uncategorisedCents: uncategorised };
+}
+
+/** A budget's lines straight from history, with nothing added. */
 export function proposeLines(ctx: Ctx, frequency: Frequency, basis: DateRange, level: 'top' | 'leaf') {
   const cats = categoryMap(ctx);
-  const txs = analysisTransactions(ctx, basis.start, basis.end);
-  const p = proposeBudget(txs, basis, cats, frequency, spentCategories(ctx, basis, level));
-  return { ...p, lines: p.lines.map((l) => ({ ...l, categoryName: cats.get(l.categoryId)?.name ?? l.categoryId })) };
+  const range = dataRange(ctx, basis);
+  const txs = analysisTransactions(ctx, range.start, range.end);
+  return proposeBudget(txs, range, cats, frequency, spentCategories(txs, cats, level));
 }
 
 export interface BudgetInput {
@@ -55,6 +80,8 @@ export interface BudgetInput {
   frequency: Frequency;
   basisStart?: ISODate | null;
   basisEnd?: ISODate | null;
+  increasePercent?: number;
+  roundToCents?: number;
   lines: { categoryId: string; amountCents: number; basisCents?: number | null; note?: string | null }[];
   makeActive?: boolean;
 }
@@ -71,9 +98,9 @@ export function saveBudget(ctx: Ctx, b: BudgetInput): string {
   const id = b.id ?? ctx.id();
   ctx.db.tx(() => {
     if (b.makeActive !== false) ctx.db.run('UPDATE budgets SET is_active = 0');
-    ctx.db.run(`INSERT INTO budgets(id, name, method, frequency, basis_start, basis_end, is_active, created_at) VALUES(?,?,?,?,?,?,?,?)
-      ON CONFLICT(id) DO UPDATE SET name=excluded.name, method=excluded.method, frequency=excluded.frequency, basis_start=excluded.basis_start, basis_end=excluded.basis_end, is_active=excluded.is_active`,
-      [id, b.name.trim(), b.method, b.frequency, b.basisStart ?? null, b.basisEnd ?? null, b.makeActive === false ? 0 : 1, ctx.now()]);
+    ctx.db.run(`INSERT INTO budgets(id, name, method, frequency, basis_start, basis_end, increase_percent, round_to_cents, is_active, created_at) VALUES(?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET name=excluded.name, method=excluded.method, frequency=excluded.frequency, basis_start=excluded.basis_start, basis_end=excluded.basis_end, increase_percent=excluded.increase_percent, round_to_cents=excluded.round_to_cents, is_active=excluded.is_active`,
+      [id, b.name.trim(), b.method, b.frequency, b.basisStart ?? null, b.basisEnd ?? null, b.increasePercent ?? 0, b.roundToCents ?? 100, b.makeActive === false ? 0 : 1, ctx.now()]);
     ctx.db.run('DELETE FROM budget_lines WHERE budget_id = ?', [id]);
     for (const l of b.lines) ctx.db.run('INSERT INTO budget_lines(id, budget_id, category_id, amount_cents, basis_cents, note) VALUES(?,?,?,?,?,?)', [ctx.id(), id, l.categoryId, l.amountCents, l.basisCents ?? null, l.note ?? null]);
     recordChange(ctx, 'budget', id, 'saved', null, `${b.lines.length} lines`, 'Saved by you');

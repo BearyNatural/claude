@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, useApi, useAction } from '../lib/api';
 import { useApp } from '../lib/app';
 import { Badge, Callout, Card, Checkbox, DataTable, DateField, DateText, Dialog, ErrorText, Explain, Loading, Money, MoneyField, NumberField, Page, SelectField, Stat, StatusBadge, Tabs, TextField, useConfirm } from '../components/ui';
 import { LineChart } from '../components/charts';
+import { IncomeChoices } from '../components/income';
 import { todayLocal } from '../components/pickers';
 import { FREQUENCY_LABEL, Frequency } from '@domain/periods';
 import { addMonths, formatDate } from '@domain/dates';
@@ -27,6 +28,7 @@ function describeChange(c: ScenarioChange): string {
     case 'mortgage-rate': return `Mortgage rate ${c.annualRatePercent}% from ${formatDate(c.date)}`;
     case 'mortgage-repayment': return `Mortgage repayment ${(c.repaymentCents / 100).toFixed(2)} from ${formatDate(c.date)}`;
     case 'savings-rate': return `Savings interest ${c.annualRatePercent}% from ${formatDate(c.date)}`;
+    case 'use-kept-income': return `Dividends, interest and other income you were keeping become spending money from ${formatDate(c.date)}`;
   }
 }
 
@@ -68,6 +70,7 @@ function ChangeEditor({ onAdd, onClose }: { onAdd: (c: ScenarioChange) => void; 
       case 'mortgage-repayment': return amount ? { type, date: date!, repaymentCents: amount } : null;
       case 'savings-rate': return rate !== null ? { type, date: date!, annualRatePercent: rate } : null;
       case 'add-stream': return stream ? { type, stream } : null;
+      case 'use-kept-income': return { type, date: date! };
     }
   };
   const c = build();
@@ -76,6 +79,7 @@ function ChangeEditor({ onAdd, onClose }: { onAdd: (c: ScenarioChange) => void; 
       <div className="form-grid">
         <SelectField label="Change" value={type} onChange={setType} options={[
           { value: 'stop-income', label: 'Employment income stops' }, { value: 'change-income', label: 'Employment income changes by a %' }, { value: 'change-expenses', label: 'Spending changes by a %' },
+          { value: 'use-kept-income', label: 'Dividends and interest become spending money' },
           { value: 'one-off', label: 'One-off amount (purchase, deposit, windfall)' }, { value: 'add-stream', label: 'New income or spending (e.g. super pension)' },
           { value: 'mortgage-rate', label: 'Mortgage interest rate' }, { value: 'mortgage-repayment', label: 'Mortgage repayment amount' }, { value: 'savings-rate', label: 'Savings interest rate' },
         ]} />
@@ -100,7 +104,7 @@ function ScenarioEditor({ initial, onClose }: { initial: Scenario; onClose: () =
       <div className="stack">
         <div className="form-grid"><TextField label="Name" value={s.name} onChange={(v) => setS({ ...s, name: v })} /><TextField label="Description" value={s.description ?? ''} onChange={(v) => setS({ ...s, description: v })} /></div>
         <h3>Changes from the current path</h3>
-        {!s.changes.length ? <p className="muted">No changes — this is the same as the current path.</p> : <ul className="list-plain">{s.changes.map((c, i) => <li key={i} className="row-between"><span>{describeChange(c)}</span><button className="btn btn-ghost btn-sm" onClick={() => setS({ ...s, changes: s.changes.filter((_, j) => j !== i) })}>Remove</button></li>)}</ul>}
+        {!s.changes.length ? <p className="muted">No changes — this is the same as the current path.</p> : <ul className="list-plain">{s.changes.map((c, i) => <li key={i} className="row-between"><span>{describeChange(c)}</span><span className="row" style={{ alignItems: 'flex-end' }}>{'date' in c && <DateField label="From / on" value={c.date} onChange={(v) => v && setS({ ...s, changes: s.changes.map((x, j) => (j === i ? { ...c, date: v } : x)) })} />}<button className="btn btn-ghost btn-sm" onClick={() => setS({ ...s, changes: s.changes.filter((_, j) => j !== i) })}>Remove</button></span></li>)}</ul>}
         <div><button className="btn" onClick={() => setAdding(true)}>Add a change</button></div>
         <ErrorText error={save.error} />
       </div>
@@ -131,7 +135,21 @@ export function Forecast() {
   const snapCmp = useApi('scenarios.compareSnapshots', { a: snapCompare[0] ?? '', b: snapCompare[1] ?? '' }, [snapCompare[0], snapCompare[1]], !!(snapCompare[0] && snapCompare[1] && snapCompare[0] !== snapCompare[1]));
   const confirm = useConfirm();
 
-  useEffect(() => { if (built.data) { setA(built.data.assumptions); setExcluded(new Set()); } }, [built.data]);
+  // Any saved change re-reads the assumptions. Only start again when the figures themselves changed, so
+  // choosing which income counts (or saving a scenario) keeps the edits made on this screen.
+  const loaded = useRef<string | null>(null);
+  useEffect(() => {
+    if (!built.data) return;
+    const next = built.data.assumptions;
+    const figures = JSON.stringify({ ...next, keepSavingsInterest: null, streams: next.streams.map((s) => ({ ...s, kept: null })) });
+    if (loaded.current === figures) {
+      setA((cur) => cur && { ...cur, keepSavingsInterest: next.keepSavingsInterest, streams: cur.streams.map((s) => { const n = next.streams.find((x) => x.id === s.id); return n ? { ...s, kept: n.kept } : s; }) });
+      return;
+    }
+    loaded.current = figures;
+    setA(next);
+    setExcluded(new Set());
+  }, [built.data]);
   const effective = (): ForecastAssumptions | null => (a ? { ...a, streams: a.streams.filter((s) => !excluded.has(s.id)) } : null);
   const run = useAction(async () => { const e = effective(); if (e) setResult(await api('forecast.run', { assumptions: e as never })); });
   useEffect(() => { if (a) void run.run(); }, [a, excluded]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -152,36 +170,37 @@ export function Forecast() {
               <div className="stack">
                 <Callout kind={result.firstBelowZero ? 'warn' : 'neutral'}>{result.summary}</Callout>
                 <div className="grid grid-4">
-                  <Stat label="Cash at the end" value={<Money cents={result.end.cashCents} />} />
+                  <Stat label="Cash at the end" value={<Money cents={result.end.cashCents} />} note={result.end.keptSavingsCents > 0 ? <>plus <Money cents={result.end.keptSavingsCents} /> kept in savings</> : undefined} />
                   <Stat label="Lowest cash" value={<Money cents={result.lowest.cashCents} />} note={<>on <DateText date={result.lowest.date} /></>} />
-                  <Stat label="Net position at the end" value={<Money cents={result.end.netPositionCents} />} note="Cash + investments + term deposits − mortgage" />
+                  <Stat label="Net position at the end" value={<Money cents={result.end.netPositionCents} />} note="Cash + kept savings + investments + term deposits − mortgage" />
                   <Stat label="Mortgage at the end" value={<Money cents={result.end.mortgageCents} />} note={result.mortgagePayoffDate ? <>Repaid around <DateText date={result.mortgagePayoffDate} /></> : undefined} />
                 </div>
                 <LineChart title="Projected cash" area series={[{ name: 'Projected cash', points: result.points.map((p) => ({ date: p.date, value: p.cashCents })) }]} reference={{ value: a.lowBalanceThresholdCents, label: 'Low-balance marker' }} summary={result.summary} />
                 <LineChart title="Projected net position" series={[{ name: 'Net position', points: result.points.map((p) => ({ date: p.date, value: p.netPositionCents })) }]} height={180} />
                 <Explain label="Every assumption used">
                   <ul>{result.assumptions.map((x) => <li key={x}>{x}</li>)}</ul>
-                  <p>Totals over the forecast: income <Money cents={result.totals.incomeCents} />, spending <Money cents={result.totals.spendingCents} />, assumed savings interest <Money cents={result.totals.savingsInterestCents} />, mortgage interest <Money cents={result.totals.mortgageInterestCents} />, assumed investment growth <Money cents={result.totals.investmentGrowthCents} />.</p>
+                  <p>Totals over the forecast: income <Money cents={result.totals.incomeCents} />,{result.totals.keptIncomeCents > 0 && <> other income kept in savings <Money cents={result.totals.keptIncomeCents} />,</>} spending <Money cents={result.totals.spendingCents} />, assumed savings interest <Money cents={result.totals.savingsInterestCents} />, mortgage interest <Money cents={result.totals.mortgageInterestCents} />, assumed investment growth <Money cents={result.totals.investmentGrowthCents} />.</p>
                 </Explain>
               </div>
             </Card>
           )}
           <Card title="Assumptions" sub="Built from your data. Change anything — nothing here alters your records."
-            actions={<><button className="btn btn-sm" onClick={() => built.reload()}>Rebuild from data</button>{settings && <button className="btn btn-sm" onClick={async () => { setSettings(await api('settings.update', { forecast: { inflationPercent: a.inflationPercent, wageGrowthPercent: a.wageGrowthPercent, savingsInterestPercent: a.savingsInterestPercent, investmentReturnPercent: a.investmentReturnPercent, lowBalanceThresholdCents: a.lowBalanceThresholdCents } })); toast('Saved as your default assumptions.', 'success'); }}>Save rates as defaults</button>}</>}>
+            actions={<><button className="btn btn-sm" onClick={() => { loaded.current = null; built.reload(); }}>Rebuild from data</button>{settings && <button className="btn btn-sm" onClick={async () => { setSettings(await api('settings.update', { forecast: { inflationPercent: a.inflationPercent, wageGrowthPercent: a.wageGrowthPercent, savingsInterestPercent: a.savingsInterestPercent, investmentReturnPercent: a.investmentReturnPercent, lowBalanceThresholdCents: a.lowBalanceThresholdCents } })); toast('Saved as your default assumptions.', 'success'); }}>Save rates as defaults</button>}</>}>
             <div className="form-grid">
               <MoneyField label="Starting cash" cents={a.startingCashCents} onChange={(c) => set('startingCashCents', c ?? 0)} allowNegative hint={a.startingCashAsOf ? `Latest known balances as at ${formatDate(a.startingCashAsOf)}` : undefined} />
               <NumberField label="Inflation on spending" suffix="% a year" value={a.inflationPercent} onChange={(v) => set('inflationPercent', v ?? 0)} />
               <NumberField label="Wage growth" suffix="% a year" value={a.wageGrowthPercent} onChange={(v) => set('wageGrowthPercent', v ?? 0)} />
               <NumberField label="Interest on cash savings" suffix="% a year" value={a.savingsInterestPercent} onChange={(v) => set('savingsInterestPercent', v ?? 0)} />
-              <NumberField label="Investment return" suffix="% a year" value={a.investmentReturnPercent} onChange={(v) => set('investmentReturnPercent', v ?? 0)} hint="An assumption, not a prediction." />
+              <NumberField label="Investment return" suffix="% a year" value={a.investmentReturnPercent} onChange={(v) => set('investmentReturnPercent', v ?? 0)} hint="Growth and dividends together. An assumption, not a prediction." />
               <MoneyField label="Low-balance marker" cents={a.lowBalanceThresholdCents} onChange={(c) => set('lowBalanceThresholdCents', c ?? 0)} />
             </div>
             <Explain label="Where these numbers came from"><ul>{b.provenance.map((p) => <li key={p}>{p}</li>)}</ul></Explain>
           </Card>
+          <IncomeChoices income={b.income} />
           <Card title="Income and spending in the forecast" actions={<button className="btn btn-sm" onClick={() => setEditingStream('new')}>Add item</button>}>
             <DataTable rows={a.streams} rowKey={(s) => s.id} columns={[
               { key: 'i', header: 'Include', render: (s) => <input type="checkbox" aria-label={`Include ${s.name}`} checked={!excluded.has(s.id)} onChange={() => setExcluded((e) => { const n = new Set(e); if (n.has(s.id)) n.delete(s.id); else n.add(s.id); return n; })} /> },
-              { key: 'n', header: 'Item', render: (s) => <span>{s.name}<div className="muted small">{s.source}</div></span> },
+              { key: 'n', header: 'Item', render: (s) => <span>{s.name}{s.kept && <> <Badge>{s.fromInvestments ? 'Stays invested' : 'Stays in savings'}</Badge></>}<div className="muted small">{s.source}</div></span> },
               { key: 'd', header: 'Type', render: (s) => <Badge kind="outline">{s.direction === 'in' ? 'Income' : 'Spending'}</Badge> },
               { key: 'a', header: 'Amount', num: true, render: (s) => <Money cents={s.amountCents} /> },
               { key: 'f', header: 'How often', render: (s) => FREQUENCY_LABEL[s.frequency] },
@@ -222,6 +241,7 @@ export function Forecast() {
               <DataTable rows={comparison.comparison} rowKey={(c) => c.scenarioId} columns={[
                 { key: 'n', header: 'Scenario', render: (c) => c.name },
                 { key: 'e', header: 'Cash at end', num: true, render: (c) => <Money cents={c.endCashCents} /> },
+                { key: 'p', header: 'Net position at end', num: true, render: (c) => <Money cents={c.endNetPositionCents} /> },
                 { key: 'l', header: 'Lowest cash', num: true, render: (c) => <span><Money cents={c.lowestCashCents} /><div className="muted small"><DateText date={c.lowestDate} /></div></span> },
                 { key: 'z', header: 'Cash below zero from', render: (c) => (c.cashPositiveUntil ? <DateText date={c.cashPositiveUntil} /> : 'Not in this period') },
                 { key: 'm', header: 'Mortgage repaid', render: (c) => (c.mortgagePayoffDate ? <DateText date={c.mortgagePayoffDate} /> : '—') },

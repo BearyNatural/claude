@@ -64,7 +64,7 @@ Details and formulas: [CALCULATIONS.md](CALCULATIONS.md).
 
 - **Averages:** total ÷ days actually covered by imported data, scaled to day/week/fortnight/month/quarter/year (52/26/12 and 365.25-day conventions); the explanation panel shows the transaction count and dates.
 - **True cost of living:** one-offs excluded, annualised, spread to week/fortnight/month; categories spent in fewer than 60% of months are marked irregular.
-- **Budgets:** historical (average per period, rounded up to whole dollars), manual or hybrid; scaled to other period lengths by days; "allocated to date" for in-progress periods; differences described neutrally.
+- **Budgets:** every category with its actual spending beside an editable amount (actual + CPI %, rounded up to $1, $10 or $100); scaled to other period lengths by days; "allocated to date" for in-progress periods; differences described neutrally.
 - **Sinking funds:** remaining ÷ periods left before the due date. **Bills:** annual equivalent and per-period spread; mark paid; match a payment within 7 days.
 - **Recurring detection:** median gap mapped to frequency bands, ≥ 60% regular gaps, median amount, stopped series ignored; nothing is recurring until confirmed.
 

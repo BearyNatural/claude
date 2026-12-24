@@ -36,7 +36,14 @@ export interface Stream {
   growthPercent?: number | null;
   /** Where the figure came from, shown in "How was this calculated?". */
   source?: string;
+  /** Income that is not spending money: it stays in savings or investments and is left out of cash. */
+  kept?: boolean;
+  /** Dividends: already part of the investment return, so taking them as cash lowers the investments. */
+  fromInvestments?: boolean;
 }
+
+/** The choice for assumed interest on savings, alongside the ids of income streams. */
+export const SAVINGS_INTEREST_ID = 'savings-interest';
 
 export interface ForecastMortgage {
   balanceCents: Cents;
@@ -57,8 +64,11 @@ export interface ForecastAssumptions {
   inflationPercent: number;
   wageGrowthPercent: number;
   savingsInterestPercent: number;
+  /** Growth and dividends together. */
   investmentReturnPercent: number;
   startingInvestmentsCents: Cents;
+  /** Interest on savings stays in savings and is not counted as spending money. */
+  keepSavingsInterest?: boolean;
   streams: Stream[];
   oneOffs: { id: string; date: ISODate; amountCents: Cents; label: string }[];
   termDeposits: { id: string; label: string; maturityDate: ISODate; principalCents: Cents; maturityValueCents: Cents }[];
@@ -74,7 +84,9 @@ export type ScenarioChange =
   | { type: 'add-stream'; stream: Stream }
   | { type: 'mortgage-rate'; date: ISODate; annualRatePercent: number }
   | { type: 'mortgage-repayment'; date: ISODate; repaymentCents: Cents }
-  | { type: 'savings-rate'; date: ISODate; annualRatePercent: number };
+  | { type: 'savings-rate'; date: ISODate; annualRatePercent: number }
+  /** From this date, income that was being kept (dividends, interest…) is spending money. */
+  | { type: 'use-kept-income'; date: ISODate };
 
 export interface Scenario {
   id: string;
@@ -87,14 +99,16 @@ export interface Scenario {
 export interface ForecastPoint {
   date: ISODate;
   cashCents: Cents;
+  /** Interest and other income left in savings instead of being counted as cash to spend. */
+  keptSavingsCents: Cents;
   investmentsCents: Cents;
   termDepositsCents: Cents;
   mortgageCents: Cents;
-  /** Cash + investments + term deposits − mortgage (other assets are not included). */
+  /** Cash + kept savings + investments + term deposits − mortgage (other assets are not included). */
   netPositionCents: Cents;
 }
 
-export type EventKind = StreamKind | 'one-off' | 'td-maturity' | 'savings-interest' | 'mortgage-repayment';
+export type EventKind = StreamKind | 'one-off' | 'td-maturity' | 'savings-interest' | 'kept-savings' | 'mortgage-repayment';
 
 export interface ForecastEvent {
   date: ISODate;
@@ -112,7 +126,7 @@ export interface ForecastResult {
   firstBelowThreshold: ISODate | null;
   end: ForecastPoint;
   endDate: ISODate;
-  totals: { incomeCents: Cents; spendingCents: Cents; savingsInterestCents: Cents; mortgageInterestCents: Cents; investmentGrowthCents: Cents };
+  totals: { incomeCents: Cents; keptIncomeCents: Cents; spendingCents: Cents; savingsInterestCents: Cents; mortgageInterestCents: Cents; investmentGrowthCents: Cents };
   mortgagePayoffDate: ISODate | null;
   assumptions: string[];
   summary: string;
@@ -166,9 +180,14 @@ export function runForecast(base: ForecastAssumptions, scenario?: Scenario | nul
   }
   for (const list of adjustments.values()) list.sort((x, y) => x.date.localeCompare(y.date));
 
+  // Income being kept in savings or investments becomes spending money from this date, if a change says so.
+  const useKeptFrom = changes.filter((c) => c.type === 'use-kept-income').map((c) => c.date).sort()[0] ?? null;
+  const keeping = (date: ISODate) => useKeptFrom === null || date < useKeptFrom;
+
   // Dated cash events.
-  const byDay = new Map<number, { label: string; amount: number; kind: EventKind; toInvestments?: boolean }[]>();
-  const push = (date: ISODate, e: { label: string; amount: number; kind: EventKind; toInvestments?: boolean }) => {
+  interface DayEvent { label: string; amount: number; kind: EventKind; toInvestments?: boolean; fromInvestments?: boolean; kept?: boolean }
+  const byDay = new Map<number, DayEvent[]>();
+  const push = (date: ISODate, e: DayEvent) => {
     const k = toDayNumber(date);
     byDay.set(k, [...(byDay.get(k) ?? []), e]);
   };
@@ -188,7 +207,9 @@ export function runForecast(base: ForecastAssumptions, scenario?: Scenario | nul
       }
       if (stopped) continue;
       const cents = roundCents(amount);
-      push(d, { label: s.name, amount: s.direction === 'in' ? cents : -cents, kind: s.kind, toInvestments: s.kind === 'investment-contribution' });
+      const kept = s.direction === 'in' && !!s.kept && keeping(d);
+      if (kept && s.fromInvestments) continue; // stays invested: the investment return already includes it
+      push(d, { label: s.name, amount: s.direction === 'in' ? cents : -cents, kind: s.kind, toInvestments: s.kind === 'investment-contribution', fromInvestments: s.fromInvestments, kept });
     }
   }
   for (const o of a.oneOffs) if (o.date >= start && o.date <= end) push(o.date, { label: o.label, amount: o.amountCents, kind: 'one-off' });
@@ -202,6 +223,7 @@ export function runForecast(base: ForecastAssumptions, scenario?: Scenario | nul
 
   let cash = a.startingCashCents;
   let investments = a.startingInvestmentsCents;
+  let keptSavings = 0;
   let tdBalance = a.termDeposits.filter((t) => t.maturityDate >= start).reduce((s, t) => s + t.principalCents, 0);
   const m = a.mortgage ?? null;
   let mortgage = m ? m.balanceCents : 0;
@@ -216,7 +238,7 @@ export function runForecast(base: ForecastAssumptions, scenario?: Scenario | nul
   let sAccrued = 0;
   const dailyInvest = Math.pow(1 + a.investmentReturnPercent / 100, 1 / 365) - 1;
 
-  const totals = { incomeCents: 0, spendingCents: 0, savingsInterestCents: 0, mortgageInterestCents: 0, investmentGrowthCents: 0 };
+  const totals = { incomeCents: 0, keptIncomeCents: 0, spendingCents: 0, savingsInterestCents: 0, mortgageInterestCents: 0, investmentGrowthCents: 0 };
   const events: ForecastEvent[] = [];
   const points: ForecastPoint[] = [];
   let lowest = { date: start, cashCents: cash };
@@ -227,7 +249,7 @@ export function runForecast(base: ForecastAssumptions, scenario?: Scenario | nul
 
   const snapshot = (date: ISODate): ForecastPoint => {
     const inv = roundCents(investments);
-    return { date, cashCents: cash, investmentsCents: inv, termDepositsCents: tdBalance, mortgageCents: mortgage, netPositionCents: cash + inv + tdBalance - mortgage };
+    return { date, cashCents: cash, keptSavingsCents: keptSavings, investmentsCents: inv, termDepositsCents: tdBalance, mortgageCents: mortgage, netPositionCents: cash + keptSavings + inv + tdBalance - mortgage };
   };
   points.push(snapshot(start));
 
@@ -236,9 +258,20 @@ export function runForecast(base: ForecastAssumptions, scenario?: Scenario | nul
     while (mri < mortgageRates.length && mortgageRates[mri].date <= date) mRate = mortgageRates[mri++].annualRatePercent;
     while (mpi < mortgageRepayments.length && mortgageRepayments[mpi].date <= date) mRepay = mortgageRepayments[mpi++].repaymentCents;
 
+    if (keptSavings > 0 && !keeping(date)) {
+      cash += keptSavings;
+      events.push({ date, label: 'Interest and income kept in savings until now', amountCents: keptSavings, kind: 'kept-savings', cashAfterCents: cash });
+      keptSavings = 0;
+    }
     for (const e of byDay.get(toDayNumber(date)) ?? []) {
+      if (e.kept) {
+        keptSavings += e.amount;
+        totals.keptIncomeCents += e.amount;
+        continue;
+      }
       cash += e.amount;
       if (e.toInvestments) investments -= e.amount;
+      if (e.fromInvestments) investments -= Math.min(investments, e.amount);
       if (e.kind === 'td-maturity') tdBalance = Math.max(0, tdBalance - a.termDeposits.filter((t) => t.maturityDate === date).reduce((s, t) => s + t.principalCents, 0));
       if (e.amount > 0 && e.kind !== 'td-maturity') totals.incomeCents += e.amount;
       if (e.amount < 0 && !e.toInvestments) totals.spendingCents -= e.amount;
@@ -276,13 +309,16 @@ export function runForecast(base: ForecastAssumptions, scenario?: Scenario | nul
     }
 
     // Assumed interest on cash that is not sitting in an offset account, credited monthly.
-    if (!(m && m.offsetIsCash && mortgage > 0) && sRate > 0 && cash > 0) sAccrued += (cash * sRate) / 100 / 365;
+    const earning = (m && m.offsetIsCash && mortgage > 0 ? 0 : Math.max(0, cash)) + keptSavings;
+    if (sRate > 0 && earning > 0) sAccrued += (earning * sRate) / 100 / 365;
     if (date === endOfMonth(date) && sAccrued > 0) {
       const credit = roundCents(sAccrued);
-      cash += credit;
+      const kept = !!a.keepSavingsInterest && keeping(date);
+      if (kept) keptSavings += credit;
+      else cash += credit;
       totals.savingsInterestCents += credit;
       sAccrued = 0;
-      events.push({ date, label: 'Interest on savings (assumed)', amountCents: credit, kind: 'savings-interest', cashAfterCents: cash });
+      if (!kept) events.push({ date, label: 'Interest on savings (assumed)', amountCents: credit, kind: 'savings-interest', cashAfterCents: cash });
     }
     if (investments > 0 && dailyInvest !== 0) {
       const g = investments * dailyInvest;
@@ -303,10 +339,10 @@ export function runForecast(base: ForecastAssumptions, scenario?: Scenario | nul
   const assumptions = [
     `Starting cash ${formatMoney(a.startingCashCents)}${a.startingCashAsOf ? ` (latest known balances as at ${formatDate(a.startingCashAsOf)})` : ''}. ${a.startingCashNote}`.trim(),
     `Inflation on spending: ${a.inflationPercent}% a year; wage growth: ${a.wageGrowthPercent}% a year (applied on each anniversary of the forecast start)`,
-    `Interest on cash savings: ${a.savingsInterestPercent}% a year${m?.offsetIsCash ? ' (not applied while cash sits in the mortgage offset)' : ''}`,
-    `Investment return assumption: ${a.investmentReturnPercent}% a year on ${formatMoney(a.startingInvestmentsCents)} of investments`,
+    `Interest on cash savings: ${a.savingsInterestPercent}% a year${m?.offsetIsCash ? ' (not applied while cash sits in the mortgage offset)' : ''}${a.keepSavingsInterest ? `; it stays in savings and is not counted as spending money${useKeptFrom ? ` until ${formatDate(useKeptFrom)}` : ''}` : ''}`,
+    `Investment return assumption (growth and dividends together): ${a.investmentReturnPercent}% a year on ${formatMoney(a.startingInvestmentsCents)} of investments`,
     ...(m ? [`Mortgage: ${formatMoney(m.balanceCents)} at ${m.annualRatePercent}%, ${FREQUENCY_LABEL[m.frequency].toLowerCase()} repayments of ${formatMoney(m.repaymentCents)}${m.offsetIsCash ? ', cash balance used as the offset' : ''}`] : []),
-    ...a.streams.map((s) => `${s.direction === 'in' ? 'Income' : 'Spending'}: ${s.name} ${formatMoney(s.amountCents)} ${FREQUENCY_LABEL[s.frequency].toLowerCase()} from ${formatDate(s.startDate)}${s.endDate ? ` to ${formatDate(s.endDate)}` : ''}${s.source ? ` — ${s.source}` : ''}`),
+    ...a.streams.map((s) => `${s.direction === 'in' ? (s.kept ? `Income kept in ${s.fromInvestments ? 'investments, as part of the investment return' : 'savings'}, not counted as spending money${useKeptFrom ? ` until ${formatDate(useKeptFrom)}` : ''}` : 'Income') : 'Spending'}: ${s.name} ${formatMoney(s.amountCents)} ${FREQUENCY_LABEL[s.frequency].toLowerCase()} from ${formatDate(s.startDate)}${s.endDate ? ` to ${formatDate(s.endDate)}` : ''}${s.source ? ` — ${s.source}` : ''}`),
     ...a.oneOffs.map((o) => `One-off: ${o.label} ${formatMoney(o.amountCents, { signed: true })} on ${formatDate(o.date)}`),
     ...a.termDeposits.map((t) => `Term deposit: ${t.label} ${formatMoney(t.maturityValueCents)} returns to cash on ${formatDate(t.maturityDate)}`),
   ];
@@ -369,7 +405,7 @@ export function scenarioTemplates(today: ISODate, mortgageRatePercent?: number |
     { id: 'tpl-current', name: 'Current path', description: 'Existing income and spending continue.', changes: [] },
     { id: 'tpl-career-break', name: 'Career break', description: 'Employment income stops from a date.', changes: [{ type: 'stop-income', date: in3 }] },
     { id: 'tpl-reduced-hours', name: 'Reduced hours', description: 'Employment income falls by 40% from a date.', changes: [{ type: 'change-income', date: in3, percentChange: -40 }] },
-    { id: 'tpl-retirement', name: 'Retirement', description: 'Employment income stops; enter any super or investment income you want to model.', changes: [{ type: 'stop-income', date: addMonths(today, 12) }] },
+    { id: 'tpl-retirement', name: 'Retirement', description: 'Employment income stops, and the dividends and interest you were keeping become spending money. Add any super income you want to model.', changes: [{ type: 'stop-income', date: addMonths(today, 12) }, { type: 'use-kept-income', date: addMonths(today, 12) }] },
     { id: 'tpl-property', name: 'Property purchase', description: 'A large amount leaves savings on a chosen date.', changes: [{ type: 'one-off', date: addMonths(today, 6), amountCents: -10000000, label: 'Property deposit and costs' }] },
     { id: 'tpl-mortgage', name: 'Mortgage rate change', description: 'The mortgage rate is one percentage point higher from next month.', changes: rateChange },
     { id: 'tpl-purchase', name: 'Major purchase', description: 'A one-off future expense.', changes: [{ type: 'one-off', date: in3, amountCents: -2500000, label: 'Major purchase' }] },
