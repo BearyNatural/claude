@@ -1,5 +1,9 @@
 # OSV-Scanner exceptions for finance_app (Geranium). Keep each one narrow, explained and time-limited.
 # 19 Nov 2026: vitest upgraded to 4.1.12 — the vitest/@vitest/mocker and tinypool exceptions are no longer needed.
+# 26 Dec 2026: sprintf-js exception removed (advisory GHSA-hp3w-g68c-fv3c was withdrawn). electron-builder's
+# minimatch 9/10, semver 7.7 and tar 7 are moved to fixed releases by "overrides" in package.json. Limit each
+# override to the affected versions: one that also covers a package pinned to an older major makes npm 11 reject
+# the lockfile. node-gyp can't use tar 8, so remove that override if a native module is ever added.
 
 [[IgnoredVulns]]
 id = "GHSA-4r6h-8v6p-xvw6"
@@ -14,12 +18,3 @@ id = "GHSA-5pgg-2g8v-p4x9"
 # SheetJS ReDoS, fixed in 0.20.2. Same situation as above: 0.20.3 from the SheetJS CDN is fixed.
 ignoreUntil = 2027-06-30T00:00:00Z
 reason = "False positive: installed xlsx is the fixed 0.20.3 build from cdn.sheetjs.com, not the unmaintained npm release."
-
-[[IgnoredVulns]]
-id = "GHSA-hp3w-g68c-fv3c"
-# Build-time only: sprintf-js 1.1.3 via electron-builder › @electron/get › global-agent › roarr
-# (logging). A denial of service that needs attacker-controlled format strings; electron-builder
-# only logs its own messages while downloading Electron. Not in the packaged app. No fixed
-# sprintf-js release yet; re-check when electron-builder drops global-agent or a fix is published.
-ignoreUntil = 2026-12-31T00:00:00Z
-reason = "Build-time logging dependency of electron-builder; format strings are not attacker-controlled; no fix released."

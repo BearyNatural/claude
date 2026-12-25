@@ -2,6 +2,11 @@
 
 Releases are on the [GitHub releases page](https://github.com/BearyNatural/claude/releases) (tags `finance_app-v<version>-build<n>`, marked as pre-releases while Geranium is at 0.x).
 
+## 0.10.1 — 26 December 2026
+
+- Maintenance: the desktop packaging tools use fixed releases of `tar` (8.1.12), `minimatch` (11.0.21) and `semver` (7.8.6), clearing new security advisories (development only — not part of the app).
+- Fixed the weekly maintenance check, which had stopped at "Install dependencies" since 7 December because npm 11 rejected the lockfile.
+
 ## 0.10.0 — 25 December 2026
 
 - **Plan money coming out of a goal**, such as buying land. On a savings goal, add an amount, a date and what it is for. It stops earning from the day it leaves, and the goal shows what the withdrawal changes: the growth that money would have earned, the balance with and without it, and the new date for reaching the target. If a withdrawal takes the goal back below its target, or is more than the balance will be by then, the goal says so.
