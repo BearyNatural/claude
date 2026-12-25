@@ -17,7 +17,9 @@
 # dependency update have run, and are listed in the run summary and in a
 # per-project GitHub issue titled "Weekly maintenance: <project>", assigned to the
 # repository owner (so GitHub notifies them). Each weekly update says what is still
-# failing; the issue closes by itself once every check passes.
+# failing; the issue closes by itself once every check passes. A failed dependency
+# install, update or release is reported there too (after a failed install the later
+# checks can't run, so they show as skipped).
 #
 # Once for the whole repository, every week:
 #   4. Pipelines   — reads every workflow run from the past week (failures, and the
@@ -200,6 +202,7 @@ jobs:
         with:
           node-version: 22
       - name: Use the project's npm version
+        id: npm
         # Optional "npmVersion" in project.json (e.g. finance_app needs npm 11: npm 10
         # crashes with "reading 'edgesOut'" when updating vitest 4's optional peers).
         if: matrix.project.npmVersion
@@ -367,6 +370,8 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
+          R_NPM: ${{ steps.npm.outcome }}
+          R_INSTALL: ${{ steps.install.outcome }}
           R_SECRETS: ${{ steps.secrets.outcome }}
           R_SAST: ${{ steps.sast.outcome }}
           R_AUDIT: ${{ steps.audit.outcome }}
@@ -375,25 +380,33 @@ jobs:
           R_HYG: ${{ steps.hygiene.outcome }}
           R_TEST: ${{ steps.tests.outcome }}
           R_TYPE: ${{ steps.typecheck.outcome }}
+          R_UPDATE: ${{ steps.update.outcome }}
           R_UPD: ${{ steps.update.outputs.changed }}
           R_VER: ${{ steps.verify.outcome }}
           R_REL: ${{ steps.release.outcome }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           icon() { case "$1" in success) echo "✅ pass";; failure) echo "❌ FAIL";; skipped|"") echo "➖ skipped";; *) echo "$1";; esac; }
+          [ "$R_NPM" = failure ] && R_INSTALL=failure   # no npm, no install
           fails=0
-          for v in "$R_SECRETS" "$R_SAST" "$R_AUDIT" "$R_OSV" "$R_LIC" "$R_HYG" "$R_TEST" "$R_TYPE" "$R_VER"; do
+          for v in "$R_INSTALL" "$R_SECRETS" "$R_SAST" "$R_AUDIT" "$R_OSV" "$R_LIC" "$R_HYG" "$R_TEST" "$R_TYPE" "$R_UPDATE" "$R_VER" "$R_REL"; do
             [ "$v" = failure ] && fails=$((fails+1))
           done
           # Name what is still failing, so each weekly update says what is left to fix.
           failing=""
           note() { [ "$2" = failure ] && failing="${failing:+$failing, }$1"; return 0; }
+          note "dependency install" "$R_INSTALL"
           note "secret scan" "$R_SECRETS"; note "static analysis" "$R_SAST"; note "npm audit" "$R_AUDIT"; note "OSV-Scanner" "$R_OSV"
-          note "licences" "$R_LIC"; note "repository hygiene" "$R_HYG"; note "tests" "$R_TEST"; note "type-check" "$R_TYPE"; note "update verification" "$R_VER"
+          note "licences" "$R_LIC"; note "repository hygiene" "$R_HYG"; note "tests" "$R_TEST"; note "type-check" "$R_TYPE"
+          note "dependency update" "$R_UPDATE"; note "update verification" "$R_VER"; note "release" "$R_REL"
+          rest="Everything else passes."
+          [ "$R_INSTALL" = failure ] && rest="The checks marked as skipped could not run without it."
           status_line="**All checks pass.**"
-          [ -n "$failing" ] && status_line="**Still failing:** $failing. Everything else passes. This issue closes by itself once every check passes."
+          [ -n "$failing" ] && status_line="**Still failing:** $failing. $rest This issue closes by itself once every check passes."
           upd="none needed"
           [ "$R_UPD" = true ] && upd=$([ "$R_REL" = success ] && echo "updated → v${NEW_VERSION:-?}, release started" || echo "updates found but NOT released (verify or release step failed)")
+          [ "$R_UPDATE" = failure ] && upd="❌ FAIL"
+          [ "$R_INSTALL" = failure ] && upd="➖ skipped"
           body=$(cat <<MD
           ## Weekly maintenance: \`$DIR\` ($NAME)
 
@@ -401,6 +414,7 @@ jobs:
 
           | Check | Result |
           |---|---|
+          | Dependency install | $(icon "$R_INSTALL") |
           | Secret scan (gitleaks) | $(icon "$R_SECRETS") |
           | Static analysis (Semgrep) | $(icon "$R_SAST") |
           | Vulnerabilities (npm audit) | $(icon "$R_AUDIT") |
@@ -424,7 +438,7 @@ jobs:
             else
               gh issue create --title "$title" --body "$body" --assignee "$GITHUB_REPOSITORY_OWNER" || gh issue create --title "$title" --body "$body" || true
             fi
-            echo "::error title=$DIR maintenance::$fails security/compliance check(s) failed — see summary."
+            echo "::error title=$DIR maintenance::$fails check(s) failed ($failing) — see summary."
             exit 1
           elif [ -n "$num" ]; then
             gh issue close "$num" --comment "All checks passed on $(date -u +%F). $RUN_URL" || true
