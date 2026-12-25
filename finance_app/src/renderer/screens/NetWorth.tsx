@@ -16,7 +16,7 @@ export function NetWorth() {
   const n = q.data;
   const cols = (liab: boolean) => [
     { key: 'n', header: 'Account', render: (l: Line) => <span>{l.name}<div className="muted small">{ACCOUNT_TYPE_LABEL[l.type]}</div></span> },
-    { key: 's', header: 'How it is known', render: (l: Line) => (l.balance ? <span><Badge kind={l.balance.source === 'estimated' ? 'warn' : 'outline'}>{VALUE_SOURCE_LABEL[l.balance.source]}</Badge><div><Freshness date={l.balance.date} today={today} /></div></span> : <Badge kind="warn">No value</Badge>) },
+    { key: 's', header: 'How it is known', render: (l: Line) => (l.balance ? <span><Badge kind={l.balance.source === 'estimated' ? 'warn' : 'outline'}>{VALUE_SOURCE_LABEL[l.balance.source]}</Badge><div><Freshness date={l.balance.valuedOn ?? l.balance.date} stale={l.balance.stale} today={today} /></div></span> : <Badge kind="warn">No value</Badge>) },
     { key: 'v', header: liab ? 'Owed' : 'Value', num: true, render: (l: Line) => (l.balance ? <Money cents={liab ? Math.abs(l.balance.balanceCents) : l.balance.balanceCents} /> : '—') },
   ];
   return (

@@ -70,6 +70,7 @@ A day-by-day projection from today, for up to 50 years:
 - **Savings interest** accrues daily on positive cash that is not sitting in a mortgage offset, and is credited at month end.
 - **Mortgage with offset:** when the mortgage has an offset account, the projected cash balance is treated as the offset: interest accrues daily on (loan balance − cash) × rate ÷ 365 and is charged monthly; repayments reduce both cash and the loan.
 - **Term deposits** return principal plus interest to cash on maturity.
+- **Planned withdrawals** in savings goals are one-off amounts out of cash, or out of investments when the goal says they are sold for it (cash covers anything the investments cannot). The same date and amount in two goals that share an account is one withdrawal. A goal that covers only super is left out, because super is not part of the forecast.
 - **Investments** grow daily at (1 + return)^(1/365) − 1. The return covers growth and dividends together.
 - **Outputs:** cash, kept savings, investments, term deposits, mortgage and net position (cash + kept savings + investments + term deposits − mortgage; property and other assets are excluded), the lowest cash point and date, and the first dates cash falls below zero or below your low-balance marker.
 - **Scenarios** are lists of changes on top of the same assumptions: stop or change income (by stream or type), change spending by a percentage, one-off amounts, new streams, mortgage rate or repayment changes, savings rate changes, kept dividends and interest becoming spending money from a date (with what was kept in savings until then), and assumption overrides. Starter scenarios (current path, career break, reduced hours, retirement, property purchase, mortgage rate change, major purchase) are editable examples, not suggestions. **Comparisons** list outcomes side by side and never rank them.
@@ -93,14 +94,23 @@ A day-by-day projection from today, for up to 50 years:
 ## Savings goals and calculators
 
 - **Compound growth:** the equivalent rate per contribution period for a nominal annual rate compounded *m* times a year, with contributions *k* times a year, is (1 + r/m)^(m/k) − 1. Contributions can be at the start or end of each period and can increase by a percentage each year. Results separate money contributed from estimated growth.
-- **Goal projection:** starting from the saved amount, contributions are added on their schedule with interest at the goal's assumed rate until the target is reached (checked up to 100 years).
-- **Goals that cover accounts:** the saved amount is the latest known balance of each ticked account, added together. An account ticked for two goals counts in both, and the form says so. The interest rate suggested for a new goal is the accounts' rates averaged by balance, or 0% if any rate is unknown.
-- **Contribution needed by a target date:** shortfall × i ÷ ((1 + i)^n − 1), where n is the number of scheduled contributions before the date and the shortfall allows for growth on the current balance.
+- **Goal projection:** starting from the saved amount, contributions are added on their schedule with interest at the goal's assumed rate until the target is reached (checked up to 100 years). Interest builds up day by day within each contribution period: a period's rate *i* over *d* of its *D* days gives (1 + i)^(d/D) − 1.
+- **Yearly contribution increase:** each contribution is the starting amount × (1 + increase)^(full years of payments already made), the same as the compound growth calculator.
+- **One-off amounts** are added or taken out on their own date, after that day's interest and contribution. A withdrawal cannot take out more than is there: the goal shows the shortfall instead.
+- **What a withdrawal changes:** the expected projection is run with and without the withdrawals and compared on the target date (or at the end of the chart, if there is no later target date). Growth not earned = balance without − balance with − amount taken out.
+- **Reached, then below again:** a goal counts as reached on the first day the balance meets the target, before any withdrawal that day. If a later withdrawal takes it below the target, the goal shows that date and when it recovers, and *By the target date* requires it to have recovered by then.
+- **Conservative, expected and optimistic:** the same projection with three returns. Until chosen, the outer two are 2 percentage points either side of the expected one (not below 0% for a positive return). At 0% expected there is one projection only.
+- **Today's dollars:** a future amount ÷ (1 + inflation)^(days ÷ 365.25), with the forecast's inflation rate. A target in today's dollars is multiplied by the same factor on each date, so the amount needed keeps rising until it is reached.
+- **Yearly income once reached:** the target on the day it is reached × the income percentage (4% for retirement goals unless changed; not shown for other goals unless entered). It is before tax and does not say how long the money would last.
+- **Goals that cover accounts:** the saved amount is the latest known balance of each ticked account, added together. An account ticked for two goals counts in both, and the form says so. The interest rate suggested for a new goal is the accounts' rates averaged by balance, or 0% if any rate is unknown. Investment and super accounts without a rate use the forecast's investment return.
+- **Contribution needed by a target date:** the projection to the target date is run with no contributions and with a $0.01 contribution. The balance rises in a straight line with the contribution, so (target − balance with none) ÷ (growth of the $0.01) is the amount needed. This includes yearly increases, one-off amounts and interest up to the date itself.
 - **Super projection** (calculator): year by year, starting balance + before-tax contributions less contributions tax (15% by default) + after-tax contributions, less fees, plus an assumed net return; contributions can grow each year. Results are in future dollars. Assumptions are always shown; nothing is a recommendation.
 
 ## Net worth
 
 For each account, the latest known value on or before the date (imported statement balance, a value you entered, or an estimate such as a property value — each labelled with its source and date). Liabilities are subtracted as positive amounts owed. The history chart uses month-end values and starts from the first month every account has a known value, so a new account's first value does not appear as a jump.
+
+**How current a balance is:** ordinary accounts go by their latest balance or later transaction, and are marked *Not current* after 31 days. Investment and super accounts go by the last statement or entered value only, because later contributions say nothing about market value; they are flagged after the time chosen in Settings (one month to begin with).
 
 ## Tax
 

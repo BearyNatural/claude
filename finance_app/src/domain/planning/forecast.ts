@@ -70,7 +70,7 @@ export interface ForecastAssumptions {
   /** Interest on savings stays in savings and is not counted as spending money. */
   keepSavingsInterest?: boolean;
   streams: Stream[];
-  oneOffs: { id: string; date: ISODate; amountCents: Cents; label: string }[];
+  oneOffs: { id: string; date: ISODate; amountCents: Cents; label: string; /** Money out that sells investments instead of using cash. */ fromInvestments?: boolean; source?: string }[];
   termDeposits: { id: string; label: string; maturityDate: ISODate; principalCents: Cents; maturityValueCents: Cents }[];
   mortgage?: ForecastMortgage | null;
   lowBalanceThresholdCents: Cents;
@@ -185,7 +185,7 @@ export function runForecast(base: ForecastAssumptions, scenario?: Scenario | nul
   const keeping = (date: ISODate) => useKeptFrom === null || date < useKeptFrom;
 
   // Dated cash events.
-  interface DayEvent { label: string; amount: number; kind: EventKind; toInvestments?: boolean; fromInvestments?: boolean; kept?: boolean }
+  interface DayEvent { label: string; amount: number; kind: EventKind; toInvestments?: boolean; fromInvestments?: boolean; kept?: boolean; /** Paid by selling investments; cash covers only what they cannot. */ sold?: boolean }
   const byDay = new Map<number, DayEvent[]>();
   const push = (date: ISODate, e: DayEvent) => {
     const k = toDayNumber(date);
@@ -212,7 +212,7 @@ export function runForecast(base: ForecastAssumptions, scenario?: Scenario | nul
       push(d, { label: s.name, amount: s.direction === 'in' ? cents : -cents, kind: s.kind, toInvestments: s.kind === 'investment-contribution', fromInvestments: s.fromInvestments, kept });
     }
   }
-  for (const o of a.oneOffs) if (o.date >= start && o.date <= end) push(o.date, { label: o.label, amount: o.amountCents, kind: 'one-off' });
+  for (const o of a.oneOffs) if (o.date >= start && o.date <= end) push(o.date, { label: o.label, amount: o.amountCents, kind: 'one-off', sold: o.fromInvestments && o.amountCents < 0 });
   for (const td of a.termDeposits) {
     if (td.maturityDate >= start && td.maturityDate <= end) push(td.maturityDate, { label: `${td.label} matures`, amount: td.maturityValueCents, kind: 'td-maturity' });
   }
@@ -268,6 +268,11 @@ export function runForecast(base: ForecastAssumptions, scenario?: Scenario | nul
         keptSavings += e.amount;
         totals.keptIncomeCents += e.amount;
         continue;
+      }
+      if (e.sold) {
+        const sale = Math.min(roundCents(Math.max(0, investments)), -e.amount);
+        investments = Math.max(0, investments - sale);
+        cash += sale;
       }
       cash += e.amount;
       if (e.toInvestments) investments -= e.amount;
@@ -343,7 +348,7 @@ export function runForecast(base: ForecastAssumptions, scenario?: Scenario | nul
     `Investment return assumption (growth and dividends together): ${a.investmentReturnPercent}% a year on ${formatMoney(a.startingInvestmentsCents)} of investments`,
     ...(m ? [`Mortgage: ${formatMoney(m.balanceCents)} at ${m.annualRatePercent}%, ${FREQUENCY_LABEL[m.frequency].toLowerCase()} repayments of ${formatMoney(m.repaymentCents)}${m.offsetIsCash ? ', cash balance used as the offset' : ''}`] : []),
     ...a.streams.map((s) => `${s.direction === 'in' ? (s.kept ? `Income kept in ${s.fromInvestments ? 'investments, as part of the investment return' : 'savings'}, not counted as spending money${useKeptFrom ? ` until ${formatDate(useKeptFrom)}` : ''}` : 'Income') : 'Spending'}: ${s.name} ${formatMoney(s.amountCents)} ${FREQUENCY_LABEL[s.frequency].toLowerCase()} from ${formatDate(s.startDate)}${s.endDate ? ` to ${formatDate(s.endDate)}` : ''}${s.source ? ` — ${s.source}` : ''}`),
-    ...a.oneOffs.map((o) => `One-off: ${o.label} ${formatMoney(o.amountCents, { signed: true })} on ${formatDate(o.date)}`),
+    ...a.oneOffs.map((o) => `One-off: ${o.label} ${formatMoney(o.amountCents, { signed: true })} on ${formatDate(o.date)}${o.fromInvestments ? ', by selling investments' : ''}`),
     ...a.termDeposits.map((t) => `Term deposit: ${t.label} ${formatMoney(t.maturityValueCents)} returns to cash on ${formatDate(t.maturityDate)}`),
   ];
   const summary = firstBelowZero

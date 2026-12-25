@@ -2,6 +2,19 @@
 
 Releases are on the [GitHub releases page](https://github.com/BearyNatural/claude/releases) (tags `finance_app-v<version>-build<n>`, marked as pre-releases while Geranium is at 0.x).
 
+## 0.10.0 — 25 December 2026
+
+- **Plan money coming out of a goal**, such as buying land. On a savings goal, add an amount, a date and what it is for. It stops earning from the day it leaves, and the goal shows what the withdrawal changes: the growth that money would have earned, the balance with and without it, and the new date for reaching the target. If a withdrawal takes the goal back below its target, or is more than the balance will be by then, the goal says so.
+- **The forecast includes planned withdrawals.** They are listed on the Forecast screen, where each can be switched off to compare. Money can come from cash and savings, or from investments sold for it. The same withdrawal in two goals that share an account is counted once.
+- **Conservative, expected and optimistic returns for each goal,** shown side by side in a table and a chart. The outer two start 2 percentage points either side of the expected return, and all three can be changed.
+- **Contributions that rise each year,** for expected pay rises. New goals start at 2.5% a year, or your forecast's wage growth if you have set one. Goals you already have stay at 0% until you change them.
+- **Today's dollars.** Goals more than two years away show what the money would buy at today's prices. A target can also be entered in today's dollars, so the amount needed rises with inflation. The inflation rate is shared with the forecast.
+- **Yearly income once a retirement goal is reached,** worked out as 4% of the target unless you choose another percentage, and shown in today's dollars too. Other types of goal can show it as well.
+- **Investment and super balances that are out of date are flagged** on the dashboard, the goal, and the Investments and Super screens, with an **Update balance** button. Choose how old is too old in Settings (one month to begin with).
+- Fixed: an investment or super balance looked up to date whenever a newer contribution was imported, even if its value had not been updated for months.
+- A goal that covers investment or super accounts now starts with your forecast's investment return, instead of 0%.
+- One-off amounts in a goal count from their own date instead of the next contribution date, and can have a name. The contribution needed to reach a target now includes interest up to the target date, so it can be slightly lower than before.
+
 ## 0.9.6 — 24 December 2026
 
 - **Share trades from your broker import properly.** Choose a trade history or confirmations file (CSV or Excel) on the Import screen. Geranium recognises it as trades instead of a bank statement, and records the purchases and sales under Investments.

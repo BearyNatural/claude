@@ -4,6 +4,7 @@ import { useApp } from '../lib/app';
 import { Callout, Card, DataTable, DateField, DateText, Dialog, Empty, ErrorText, Loading, Money, MoneyField, Page, SelectField, Stat } from '../components/ui';
 import { LineChart, Meter } from '../components/charts';
 import { todayLocal } from '../components/pickers';
+import { OutdatedBalances } from '../components/balances';
 import { SUPER_KIND_LABEL, SuperEntryKind } from '@domain/superannuation';
 import { financialYearOf, fyDisplay, previousFy, nextFy } from '@domain/dates';
 
@@ -26,6 +27,7 @@ export function Super() {
       actions={<><SelectField label="Financial year" value={fy} onChange={setFy} options={[nextFy(current), current, previousFy(current), previousFy(previousFy(current))].map((y) => ({ value: y, label: `FY ${fyDisplay(y)}` }))} /><button className="btn" onClick={() => navigate('calculators')}>Projection calculator</button><button className="btn btn-primary" disabled={!q.data.accounts.length} onClick={() => { setE({ ...e, accountId: q.data!.accounts[0]?.id ?? '' }); setAdding(true); }}>Add from statement</button></>}>
       {!q.data.accounts.length ? <Card><Empty title="No super account" action={<button className="btn btn-primary" onClick={() => navigate('accounts')}>Add a superannuation account</button>}>Add a superannuation account, then enter balances and contributions from your statements.</Empty></Card> : (
         <>
+          <OutdatedBalances types={['superannuation']} />
           <Card title={`Contributions — FY ${fyDisplay(fy)}`}>
             <div className="grid grid-4">
               <Stat label="Employer" value={<Money cents={s.employerCents} />} />

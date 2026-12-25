@@ -34,6 +34,7 @@ function Preferences({ s }: { s: AppSettings }) {
         <div className="form-grid" style={{ marginTop: 10 }}>
           <DateField label="Fortnights start on (e.g. a payday)" value={s.fortnightAnchor} onChange={(v) => update({ fortnightAnchor: v })} />
           <SelectField label="Weeks start on" value={String(s.weekStartsOn)} onChange={(v) => update({ weekStartsOn: Number(v) as 1 | 7 })} options={[{ value: '1', label: 'Monday' }, { value: '7', label: 'Sunday' }]} />
+          <SelectField label="Remind me to update investment and super balances" value={String(s.staleBalanceDays)} onChange={(v) => update({ staleBalanceDays: Number(v) })} options={[{ value: '31', label: 'After a month' }, { value: '62', label: 'After 2 months' }, { value: '92', label: 'After 3 months' }, { value: '183', label: 'After 6 months' }, { value: '366', label: 'After a year' }]} hint="Shown on the dashboard, your goals, and the Investments and Super screens." />
         </div>
       </Card>
       <Card title="Appearance and accessibility">

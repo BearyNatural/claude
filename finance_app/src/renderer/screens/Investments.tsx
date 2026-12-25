@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api, useApi, useAction } from '../lib/api';
+import { OutdatedBalances } from '../components/balances';
 import { useApp } from '../lib/app';
 import { tradeValueCents } from '@domain/investments';
 import { Badge, Callout, Card, Checkbox, DataTable, DateField, DateText, Dialog, ErrorText, Explain, Loading, Money, MoneyField, NumberField, Page, SelectField, Stat, Tabs, TextField, UnitPrice } from '../components/ui';
@@ -82,6 +83,7 @@ export function Investments() {
           <Stat label="Franking credits" value={<Money cents={ov.dividendTotals.frankingCreditsCents} />} note="From dividend statements only" />
         </div>
       </Card>
+      <OutdatedBalances types={['brokerage']} />
       <Tabs label="Section" value={tab} onChange={setTab} tabs={[{ value: 'holdings', label: 'Holdings' }, { value: 'trades', label: 'Trades' }, { value: 'dividends', label: 'Dividends' }, { value: 'cgt', label: 'Capital gains' }]} />
       {tab === 'holdings' && (
         <Card actions={<button className="btn btn-sm" disabled={!ov.securities.length} onClick={() => { setVal({ ...val, securityId: ov.securities[0]?.id ?? '' }); setDialog('value'); }}>Enter a price</button>}>

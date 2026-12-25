@@ -82,7 +82,7 @@ const assumptionsSchema = z.object({
   startDate: iso, months: z.number().int().min(1).max(600), startingCashCents: cents, startingCashAsOf: iso.nullable(), startingCashNote: z.string(),
   inflationPercent: z.number().min(-20).max(50), wageGrowthPercent: z.number().min(-50).max(50), savingsInterestPercent: z.number().min(0).max(40),
   investmentReturnPercent: z.number().min(-50).max(50), startingInvestmentsCents: cents, keepSavingsInterest: z.boolean().optional(), streams: z.array(streamSchema),
-  oneOffs: z.array(z.object({ id: z.string(), date: iso, amountCents: cents, label: z.string().max(200) })),
+  oneOffs: z.array(z.object({ id: z.string(), date: iso, amountCents: cents, label: z.string().max(200), fromInvestments: z.boolean().optional(), source: z.string().max(400).optional() })),
   termDeposits: z.array(z.object({ id: z.string(), label: z.string(), maturityDate: iso, principalCents: cents, maturityValueCents: cents })),
   mortgage: z.object({ balanceCents: cents, annualRatePercent: z.number(), repaymentCents: cents, frequency: z.enum(['weekly', 'fortnightly', 'monthly']), firstRepaymentDate: iso, offsetIsCash: z.boolean() }).nullable().optional(),
   lowBalanceThresholdCents: cents,
@@ -162,6 +162,7 @@ export function buildRegistry({ state, platform }: Deps) {
       openingBalance: z.object({ date: iso, balanceCents: cents, source: valueSource }).nullable().optional(),
     }), (a) => core.saveAccount(ctx(), a as core.AccountInput)),
     'accounts.delete': m(z.object({ id }), (i) => core.deleteAccount(ctx(), i.id)),
+    'accounts.outdated': m(none, () => core.staleInvestmentBalances(ctx())),
     'accounts.balances': m(z.object({ accountId: id }), (i) => ctx().db.all('SELECT * FROM balance_snapshots WHERE account_id = ? ORDER BY date DESC', [i.accountId]).map((r) => ({ id: String(r.id), date: String(r.date), balanceCents: Number(r.balance_cents), source: String(r.source), note: r.note ? String(r.note) : null }))),
     'accounts.addBalance': m(z.object({ accountId: id, date: iso, balanceCents: cents, source: valueSource, note: nullableStr }), (i) => core.addBalance(ctx(), i.accountId, i.date, i.balanceCents, i.source, i.note ?? null)),
     'accounts.deleteBalance': m(z.object({ id }), (i) => core.deleteBalance(ctx(), i.id)),
@@ -279,7 +280,7 @@ export function buildRegistry({ state, platform }: Deps) {
 
     /* ---------- planning ---------- */
     'goals.list': m(none, () => plan.listGoals(ctx())),
-    'goals.save': m(z.object({ id: z.string(), name: z.string().min(1).max(100), type: z.enum(['emergency-fund', 'property', 'land', 'holiday', 'vehicle', 'renovation', 'retirement', 'custom']), targetCents: cents.positive(), currentCents: cents.nonnegative(), targetDate: iso.nullable().optional(), contributionCents: cents.nonnegative(), contributionFrequency: freq, annualRatePercent: z.number().min(-50).max(50), oneOffs: z.array(z.object({ date: iso, amountCents: cents })).optional(), accountIds: z.array(z.string()).max(50).optional() }), (g) => plan.saveGoal(ctx(), g as never)),
+    'goals.save': m(z.object({ id: z.string(), name: z.string().min(1).max(100), type: z.enum(['emergency-fund', 'property', 'land', 'holiday', 'vehicle', 'renovation', 'retirement', 'custom']), targetCents: cents.positive(), currentCents: cents.nonnegative(), targetDate: iso.nullable().optional(), contributionCents: cents.nonnegative(), contributionFrequency: freq, annualRatePercent: z.number().min(-50).max(50), oneOffs: z.array(z.object({ date: iso, amountCents: cents, label: z.string().max(100).optional(), fromInvestments: z.boolean().optional() })).max(200).optional(), lowRatePercent: z.number().nullable().optional(), highRatePercent: z.number().nullable().optional(), contributionIncreasePercent: z.number().optional(), targetInTodaysDollars: z.boolean().optional(), incomeRatePercent: z.number().nullable().optional(), accountIds: z.array(z.string()).max(50).optional() }), (g) => plan.saveGoal(ctx(), g as never)),
     'goals.delete': m(z.object({ id }), (i) => plan.deleteGoal(ctx(), i.id)),
     'loans.list': m(none, () => plan.listLoans(ctx())),
     'loans.save': m(z.object({ id: z.string().optional(), accountId: z.string().nullable(), name: z.string().min(1).max(100), kind: z.enum(['mortgage', 'personal-loan', 'car-loan', 'credit-card', 'other-debt']), balanceCents: cents.positive(), ratePercent: z.number().min(0).max(60), repaymentCents: cents.positive().nullable(), frequency: z.enum(['weekly', 'fortnightly', 'monthly']), remainingTermMonths: z.number().int().min(1).max(600).nullable(), offsetAccountId: z.string().nullable(), extraRepaymentCents: cents.nonnegative(), asOf: iso, rateChanges: z.array(z.object({ date: iso, annualRatePercent: z.number().min(0).max(60) })), notes: nullableStr.transform((v) => v ?? null) }), (l) => plan.saveLoan(ctx(), l as never)),

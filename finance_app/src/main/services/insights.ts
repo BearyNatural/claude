@@ -1,4 +1,4 @@
-import { Ctx, UserError, analysisTransactions, balancePoints, bool, categoryMap, getSettings, listAccounts, num, str, recordChange, UNCATEGORISED_POSTED } from './core';
+import { Ctx, UserError, analysisTransactions, balancePoints, bool, categoryMap, getSettings, listAccounts, num, str, recordChange, staleInvestmentBalances, UNCATEGORISED_POSTED } from './core';
 import { inbox } from './imports';
 import { ruleSuggestions, transferSuggestions } from './transactions';
 import { ISODate, addDays, addMonths, diffDays, formatDate, startOfMonth, endOfMonth, eachMonthStart, formatMonth } from '../../domain/dates';
@@ -9,7 +9,7 @@ import {
   savingsRate, spendingAverages, trueCostOfLiving, withDescendants, allocations,
 } from '../../domain/analysis';
 import { detectRecurring, RecurringCandidate } from '../../domain/recurring';
-import { SAVINGS_TYPES, netWorth as computeNetWorth, netWorthHistory, AccountType } from '../../domain/accounts';
+import { INVESTMENT_TYPES, SAVINGS_TYPES, netWorth as computeNetWorth, netWorthHistory, AccountType } from '../../domain/accounts';
 import { merchantKey } from '../../domain/categorise/clean';
 import { nextOccurrence, occurrences } from '../../domain/schedule';
 
@@ -265,7 +265,8 @@ export function dataWarnings(ctx: Ctx) {
   // Approved transactions always have a category now, so this only appears if something slipped through.
   const uncategorised = ctx.db.scalar<number>(`SELECT COUNT(*) FROM transactions WHERE ${UNCATEGORISED_POSTED}`) ?? 0;
   if (uncategorised) warnings.push({ accountId: null, severity: 'info', message: `${uncategorised} transaction${uncategorised === 1 ? ' has' : 's have'} no category, so category totals are incomplete.` });
-  for (const a of listAccounts(ctx).filter((x) => x.status === 'active' && x.balance?.stale)) {
+  for (const b of staleInvestmentBalances(ctx)) warnings.push({ accountId: b.accountId, severity: 'warning', message: b.message, updateBalance: true });
+  for (const a of listAccounts(ctx).filter((x) => x.status === 'active' && x.balance?.stale && !INVESTMENT_TYPES.includes(x.type))) {
     warnings.push({ accountId: a.id, severity: 'info', message: `The latest known balance for ${a.name} is from ${formatDate(a.balance!.date)} — it is not a live balance.` });
   }
   return warnings;

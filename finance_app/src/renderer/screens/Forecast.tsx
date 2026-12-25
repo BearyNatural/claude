@@ -116,7 +116,7 @@ function ScenarioEditor({ initial, onClose }: { initial: Scenario; onClose: () =
 type Built = ApiOutput<'forecast.assumptions'>;
 
 export function Forecast() {
-  const { toast, setSettings, settings } = useApp();
+  const { toast, setSettings, settings, navigate } = useApp();
   const [tab, setTab] = useState<'forecast' | 'scenarios' | 'snapshots'>('forecast');
   const [months, setMonths] = useState('24');
   const built = useApi('forecast.assumptions', { months: Number(months) }, [months]);
@@ -150,13 +150,14 @@ export function Forecast() {
     setA(next);
     setExcluded(new Set());
   }, [built.data]);
-  const effective = (): ForecastAssumptions | null => (a ? { ...a, streams: a.streams.filter((s) => !excluded.has(s.id)) } : null);
+  const effective = (): ForecastAssumptions | null => (a ? { ...a, streams: a.streams.filter((s) => !excluded.has(s.id)), oneOffs: a.oneOffs.filter((o) => !excluded.has(o.id)) } : null);
   const run = useAction(async () => { const e = effective(); if (e) setResult(await api('forecast.run', { assumptions: e as never })); });
   useEffect(() => { if (a) void run.run(); }, [a, excluded]); // eslint-disable-line react-hooks/exhaustive-deps
   const compare = useAction(async () => { const e = effective(); if (e) setComparison(await api('scenarios.run', { assumptions: e as never, ids: compareIds })); });
 
   if (!built.data || !a) return <Loading what="Building assumptions from your data" />;
   const b: Built = built.data;
+  const include = (id: string, name: string) => <input type="checkbox" aria-label={`Include ${name}`} checked={!excluded.has(id)} onChange={() => setExcluded((e) => { const n = new Set(e); if (n.has(id)) n.delete(id); else n.add(id); return n; })} />;
   const set = <K extends keyof ForecastAssumptions>(k: K, v: ForecastAssumptions[K]) => setA({ ...a, [k]: v });
   return (
     <Page title="Forecast & scenarios" intro={<>Where your money could go under assumptions you can see and change. <StatusBadge status="forecast" /> Scenarios never change your actual records.</>}
@@ -199,7 +200,7 @@ export function Forecast() {
           <IncomeChoices income={b.income} />
           <Card title="Income and spending in the forecast" actions={<button className="btn btn-sm" onClick={() => setEditingStream('new')}>Add item</button>}>
             <DataTable rows={a.streams} rowKey={(s) => s.id} columns={[
-              { key: 'i', header: 'Include', render: (s) => <input type="checkbox" aria-label={`Include ${s.name}`} checked={!excluded.has(s.id)} onChange={() => setExcluded((e) => { const n = new Set(e); if (n.has(s.id)) n.delete(s.id); else n.add(s.id); return n; })} /> },
+              { key: 'i', header: 'Include', render: (s) => include(s.id, s.name) },
               { key: 'n', header: 'Item', render: (s) => <span>{s.name}{s.kept && <> <Badge>{s.fromInvestments ? 'Stays invested' : 'Stays in savings'}</Badge></>}<div className="muted small">{s.source}</div></span> },
               { key: 'd', header: 'Type', render: (s) => <Badge kind="outline">{s.direction === 'in' ? 'Income' : 'Spending'}</Badge> },
               { key: 'a', header: 'Amount', num: true, render: (s) => <Money cents={s.amountCents} /> },
@@ -209,10 +210,23 @@ export function Forecast() {
             {a.termDeposits.length > 0 && <p className="small muted" style={{ marginTop: 8 }}>Term deposits returning to cash: {a.termDeposits.map((t) => `${t.label} on ${formatDate(t.maturityDate)}`).join('; ')}.</p>}
             {a.mortgage && <p className="small muted">Mortgage: <Money cents={a.mortgage.balanceCents} /> at {a.mortgage.annualRatePercent}%, repayments <Money cents={a.mortgage.repaymentCents} /> {a.mortgage.frequency}{a.mortgage.offsetIsCash ? ', with your cash balance treated as the offset' : ''}.</p>}
           </Card>
+          {a.oneOffs.length > 0 && (
+            <Card title="Planned withdrawals" sub="From your savings goals. Untick one to see the forecast without it." actions={<button className="btn btn-sm" onClick={() => navigate('goals')}>Savings goals</button>}>
+              <DataTable rows={a.oneOffs} rowKey={(o) => o.id} columns={[
+                { key: 'i', header: 'Include', render: (o) => include(o.id, o.label) },
+                { key: 'd', header: 'Date', render: (o) => <span><DateText date={o.date} />{result && o.date > result.endDate && <div className="muted small">After this forecast ends</div>}</span> },
+                { key: 'n', header: 'Item', render: (o) => <span>{o.label}<div className="muted small">{o.source}</div></span> },
+                { key: 'f', header: 'Taken from', render: (o) => (o.fromInvestments ? 'Investments' : 'Cash and savings') },
+                { key: 'a', header: 'Amount', num: true, render: (o) => <Money cents={o.amountCents} signed /> },
+              ]} />
+              <p className="small muted" style={{ marginTop: 8 }}>Net position falls by the amount taken out, because property and other things you buy are not part of this forecast.</p>
+            </Card>
+          )}
         </>
       )}
       {tab === 'scenarios' && scenarios.data && (
         <>
+          {effective()!.oneOffs.length > 0 && <Callout kind="neutral">Withdrawals planned in your savings goals ({effective()!.oneOffs.map((o) => o.label).join(', ')}) are already part of every scenario, so there is no need to add them again.</Callout>}
           <Card title="Start a scenario" sub="Examples to adapt — none is suggested as better than another">
             <div className="row">{scenarios.data.templates.map((t) => <button key={t.id} className="btn btn-sm" onClick={() => setScenarioEdit(t)} title={t.description ?? undefined}>{t.name}</button>)}</div>
           </Card>

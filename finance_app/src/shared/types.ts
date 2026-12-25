@@ -169,6 +169,8 @@ export interface AppSettings {
   forecast: ForecastDefaults;
   /** Whether each income source counts as spending money in the cash flow and forecasts, by its id. */
   cashFlowIncome: Record<string, boolean>;
+  /** Investment and super balances older than this many days are flagged. */
+  staleBalanceDays: number;
   staging: { lowConfidence: boolean; duplicates: boolean; transfers: boolean; allPdf: boolean };
   googleClientId: string | null;
 }

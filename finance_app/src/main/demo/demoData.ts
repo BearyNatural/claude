@@ -316,6 +316,8 @@ export function seedDemo(ctx: Ctx): void {
     saveGoal(ctx, { id: '', name: 'Emergency fund', type: 'emergency-fund', targetCents: 2000000, currentCents: 0, targetDate: null, contributionCents: 65000, contributionFrequency: 'monthly', annualRatePercent: 4.5, accountIds: [saver] });
     saveGoal(ctx, { id: '', name: 'Japan holiday', type: 'holiday', targetCents: 800000, currentCents: 180000, targetDate: '2027-09-01', contributionCents: 30000, contributionFrequency: 'monthly', annualRatePercent: 4.5 });
     saveGoal(ctx, { id: '', name: 'Kitchen renovation', type: 'renovation', targetCents: 3000000, currentCents: 450000, targetDate: '2028-06-30', contributionCents: 50000, contributionFrequency: 'fortnightly', annualRatePercent: 0 });
+    saveGoal(ctx, { id: '', name: 'Retirement savings', type: 'retirement', targetCents: 25000000, currentCents: 0, targetDate: '2037-07-01', contributionCents: 150000, contributionFrequency: 'monthly', contributionIncreasePercent: 2.5, annualRatePercent: 6,
+      targetInTodaysDollars: true, accountIds: [broker], oneOffs: [{ date: '2031-03-01', amountCents: -3500000, label: 'Caravan', fromInvestments: true }] });
 
     saveTermDeposit(ctx, { id: '', institution: 'Example Bank', name: '6-month TD', principalCents: 1000000, startDate: '2026-06-15', maturityDate: '2026-12-15', annualRatePercent: 4.35, interestFrequency: 'at-maturity', interestHandling: 'paid-out' });
     saveTermDeposit(ctx, { id: '', institution: 'Mutual Example', name: '9-month TD', principalCents: 1500000, startDate: '2026-06-01', maturityDate: '2027-03-01', annualRatePercent: 4.45, interestFrequency: 'at-maturity', interestHandling: 'paid-out' });

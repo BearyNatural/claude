@@ -137,19 +137,26 @@ export function billsSheet(rows: { name: string; amountCents: Cents; frequency: 
   };
 }
 
-export function goalsSheet(rows: { name: string; targetCents: Cents; currentCents: Cents; targetDate: ISODate | null; contributionCents: Cents; frequency: string; ratePercent: number; projectedDate: ISODate | null }[]): Sheet {
+export interface GoalSheetCase { ratePercent: number; projectedDate: ISODate | null }
+
+export function goalsSheet(rows: { name: string; targetCents: Cents; currentCents: Cents; targetDate: ISODate | null; contributionCents: Cents; frequency: string; ratePercent: number; projectedDate: ISODate | null; increasePercent: number; conservative: GoalSheetCase; optimistic: GoalSheetCase; withdrawalsCents: Cents; yearlyIncomeCents: Cents | null; yearlyIncomeTodayCents: Cents | null }[]): Sheet {
   return {
     name: 'Savings Goals',
     columns: [
       { header: 'Goal', width: 24 }, { header: 'Target', format: 'currency' }, { header: 'Saved', format: 'currency' }, { header: 'Remaining', format: 'currency' },
       { header: 'Progress', format: 'percent' }, { header: 'Target date', format: 'date' }, { header: 'Contribution', format: 'currency' }, { header: 'Frequency' },
       { header: 'Assumed interest', format: 'percent' }, { header: 'Projected date', format: 'date' },
+      { header: 'Yearly contribution increase', format: 'percent' }, { header: 'Conservative return', format: 'percent' }, { header: 'Conservative date', format: 'date' },
+      { header: 'Optimistic return', format: 'percent' }, { header: 'Optimistic date', format: 'date' }, { header: 'Planned withdrawals', format: 'currency' },
+      { header: 'Yearly income once reached', format: 'currency' }, { header: "Yearly income in today's dollars", format: 'currency' },
     ],
     rows: rows.map((r, i) => {
       const n = i + 2;
-      return [r.name, money(r.targetCents), money(r.currentCents), formula(`MAX(0,B${n}-C${n})`, 'currency'), formula(`IF(B${n}=0,1,MIN(1,C${n}/B${n}))`, 'percent'), date(r.targetDate), money(r.contributionCents), r.frequency, pct(r.ratePercent / 100), date(r.projectedDate)];
+      return [r.name, money(r.targetCents), money(r.currentCents), formula(`MAX(0,B${n}-C${n})`, 'currency'), formula(`IF(B${n}=0,1,MIN(1,C${n}/B${n}))`, 'percent'), date(r.targetDate), money(r.contributionCents), r.frequency, pct(r.ratePercent / 100), date(r.projectedDate),
+        pct(r.increasePercent / 100), pct(r.conservative.ratePercent / 100), date(r.conservative.projectedDate), pct(r.optimistic.ratePercent / 100), date(r.optimistic.projectedDate), money(r.withdrawalsCents),
+        r.yearlyIncomeCents === null ? null : money(r.yearlyIncomeCents), r.yearlyIncomeTodayCents === null ? null : money(r.yearlyIncomeTodayCents)];
     }),
-    notes: ['Projected dates assume the contribution and interest shown continue unchanged — not a guarantee.'],
+    notes: ['Projected dates assume the contributions, returns, yearly increases and planned withdrawals shown — not a guarantee.', 'Yearly income is a share of the target once it is reached, before tax.'],
   };
 }
 

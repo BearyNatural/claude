@@ -138,7 +138,7 @@ export function Accounts() {
           <Card key={g.title} title={g.title}>
             <DataTable rows={rows} rowKey={(a) => a.id} onRowClick={(a) => setOpen(a.id)} columns={[
               { key: 'n', header: 'Account', sort: (a) => a.name, render: (a) => <span>{a.name} {a.status === 'closed' && <Badge>Closed</Badge>}<div className="muted small">{ACCOUNT_TYPE_LABEL[a.type]}{a.institution ? ` · ${a.institution}` : ''}{a.numberMasked ? ` · ${a.numberMasked}` : ''}</div></span> },
-              { key: 'f', header: 'How current', render: (a) => (a.balance ? <Freshness date={a.balance.date} source={VALUE_SOURCE_LABEL[a.balance.source]} today={today} /> : <span className="muted small">No balance yet</span>) },
+              { key: 'f', header: 'How current', render: (a) => (a.balance ? <Freshness date={a.balance.valuedOn ?? a.balance.date} stale={a.balance.stale} source={VALUE_SOURCE_LABEL[a.balance.source]} today={today} /> : <span className="muted small">No balance yet</span>) },
               { key: 'b', header: isLiability(rows[0].type) ? 'Owed' : 'Balance', num: true, sort: (a) => a.balance?.balanceCents ?? 0, render: (a) => (a.balance ? <Money cents={isLiability(a.type) ? Math.abs(a.balance.balanceCents) : a.balance.balanceCents} /> : '—') },
             ]} />
           </Card>
@@ -150,6 +150,7 @@ export function Accounts() {
       <Explain label="How are balances worked out?">
         An <strong>imported balance</strong> is a closing or running balance printed on a statement you imported. A <strong>calculated balance</strong> is the latest statement balance plus
         transactions imported after it, dated at the last of those transactions. <strong>Entered</strong> and <strong>estimated</strong> values are ones you typed in. Balances older than a month are marked “Not current”.
+        Investment and super accounts are dated by their last statement or entered value, because later transactions don’t show changes in market value. You can choose how old those may be in Settings.
       </Explain>
       {adding && <Dialog title="Add account" onClose={() => setAdding(false)} wide><AccountForm onSaved={() => setAdding(false)} onCancel={() => setAdding(false)} /></Dialog>}
       {openAcc && <AccountDrawer account={openAcc} onClose={() => setOpen(null)} />}

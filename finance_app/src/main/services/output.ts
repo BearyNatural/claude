@@ -100,7 +100,7 @@ export function buildWorkbook(ctx: Ctx, opts: WorkbookOptions): Workbook {
   }
   if (want.has('Savings Goals')) {
     const goals = listGoals(ctx);
-    if (goals.length) sheets.push(goalsSheet(goals.map((g) => ({ name: g.name, targetCents: g.targetCents, currentCents: g.currentCents, targetDate: g.targetDate ?? null, contributionCents: g.contributionCents, frequency: FREQUENCY_LABEL[g.contributionFrequency], ratePercent: g.annualRatePercent, projectedDate: g.projection.projectedDate }))));
+    if (goals.length) sheets.push(goalsSheet(goals.map((g) => ({ name: g.name, targetCents: g.targetCents, currentCents: g.currentCents, targetDate: g.targetDate ?? null, contributionCents: g.contributionCents, frequency: FREQUENCY_LABEL[g.contributionFrequency], ratePercent: g.annualRatePercent, projectedDate: g.projection.projectedDate, increasePercent: g.contributionIncreasePercent ?? 0, conservative: goalCase(g, 'conservative'), optimistic: goalCase(g, 'optimistic'), withdrawalsCents: plannedOut(g), yearlyIncomeCents: goalCase(g, 'expected').yearlyIncome?.cents ?? null, yearlyIncomeTodayCents: goalCase(g, 'expected').yearlyIncome?.todayCents ?? null }))));
   }
   const loans = listLoans(ctx);
   if (want.has('Mortgage')) {
@@ -163,6 +163,10 @@ export function buildWorkbook(ctx: Ctx, opts: WorkbookOptions): Workbook {
 
 /* ------------------------------ CSV exports ------------------------------ */
 
+type ListedGoal = ReturnType<typeof listGoals>[number];
+const goalCase = (g: ListedGoal, key: 'conservative' | 'expected' | 'optimistic') => g.outlook.cases.find((c) => c.key === key)!;
+const plannedOut = (g: ListedGoal) => g.outlook.withdrawals.reduce((sum, w) => sum + w.amountCents, 0);
+
 export type CsvExportKind = 'transactions' | 'categories' | 'rules' | 'budgets' | 'bills' | 'income' | 'goals' | 'forecast' | 'accounts' | 'payslips';
 
 export function exportCsv(ctx: Ctx, kind: CsvExportKind, range: DateRange): string {
@@ -189,7 +193,13 @@ export function exportCsv(ctx: Ctx, kind: CsvExportKind, range: DateRange): stri
       return toCsv(['Income type', 'Total', 'Count'], s.income.map((i) => [i.incomeType === 'unclassified' ? 'Not classified' : INCOME_TYPE_LABEL[i.incomeType], i.totalCents / 100, i.count]));
     }
     case 'goals':
-      return toCsv(['Goal', 'Target', 'Saved', 'Target date', 'Contribution', 'Frequency', 'Assumed interest %', 'Projected date'], listGoals(ctx).map((g) => [g.name, g.targetCents / 100, g.currentCents / 100, g.targetDate, g.contributionCents / 100, g.contributionFrequency, g.annualRatePercent, g.projection.projectedDate]));
+      return toCsv(['Goal', 'Target', 'Saved', 'Target date', 'Contribution', 'Frequency', 'Assumed interest %', 'Projected date', 'Yearly contribution increase %', 'Conservative %', 'Conservative date', 'Optimistic %', 'Optimistic date', 'Planned withdrawals', 'Yearly income once reached', "Yearly income in today's dollars"],
+        listGoals(ctx).map((g) => {
+          const [low, mid, high] = (['conservative', 'expected', 'optimistic'] as const).map((k) => goalCase(g, k));
+          const dollars = (c?: number) => (c === undefined ? null : c / 100);
+          return [g.name, g.targetCents / 100, g.currentCents / 100, g.targetDate, g.contributionCents / 100, g.contributionFrequency, g.annualRatePercent, g.projection.projectedDate,
+            g.contributionIncreasePercent ?? 0, low.ratePercent, low.projectedDate, high.ratePercent, high.projectedDate, plannedOut(g) / 100, dollars(mid.yearlyIncome?.cents), dollars(mid.yearlyIncome?.todayCents)];
+        }));
     case 'forecast': {
       const r = runForecast(buildAssumptions(ctx, 24).assumptions);
       return toCsv(['Date', 'Cash', 'Kept in savings', 'Investments', 'Term deposits', 'Mortgage', 'Net position'], r.points.map((p) => [p.date, p.cashCents / 100, p.keptSavingsCents / 100, p.investmentsCents / 100, p.termDepositsCents / 100, p.mortgageCents / 100, p.netPositionCents / 100]));

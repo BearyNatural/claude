@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { AppDatabase, Row } from '../db/database';
-import { ISODate, localToday } from '../../domain/dates';
-import { AccountType, BalancePoint, latestBalance, ValueSource } from '../../domain/accounts';
+import { ISODate, formatDate, localToday } from '../../domain/dates';
+import { AccountType, BalancePoint, INVESTMENT_TYPES, latestBalance, STALE_AFTER_DAYS, ValueSource } from '../../domain/accounts';
 import { flattenCategories, NEEDS_CATEGORY, RETIRED_CATEGORIES } from '../../domain/categorise/categories';
 import { defaultRules } from '../../domain/categorise/rules';
 import { AnalysisTx, CategoryInfo, CategoryMap } from '../../domain/analysis';
@@ -92,6 +92,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   dashboardSections: ['period', 'accounts', 'upcoming', 'spending', 'budget', 'goals', 'warnings'].map((id) => ({ id, visible: true })),
   forecast: { inflationPercent: 3, wageGrowthPercent: 0, savingsInterestPercent: 4.2, investmentReturnPercent: 5, lowBalanceThresholdCents: 100000 },
   cashFlowIncome: {},
+  staleBalanceDays: STALE_AFTER_DAYS,
   staging: { lowConfidence: true, duplicates: true, transfers: true, allPdf: true },
   googleClientId: null,
 };
@@ -310,16 +311,44 @@ export function balancePoints(ctx: Ctx, accountId?: string): BalancePoint[] {
   return rows.map((r) => ({ accountId: String(r.account_id), date: String(r.date), balanceCents: Number(r.balance_cents), source: r.source as ValueSource, note: str(r.note) }));
 }
 
-export function accountBalance(ctx: Ctx, accountId: string) {
+export function accountBalance(ctx: Ctx, accountId: string, type: AccountType, investmentStaleDays: number) {
   const snaps = balancePoints(ctx, accountId);
+  const marketValued = INVESTMENT_TYPES.includes(type);
   const last = snaps[snaps.length - 1];
   const txs = last
     ? ctx.db.all<{ date: string; amount_cents: number }>("SELECT date, amount_cents FROM transactions WHERE account_id = ? AND status = 'posted' AND date > ?", [accountId, last.date])
     : [];
-  return latestBalance(accountId, snaps, txs.map((t) => ({ date: t.date, amountCents: t.amount_cents })), ctx.today());
+  return latestBalance(accountId, snaps, txs.map((t) => ({ date: t.date, amountCents: t.amount_cents })), ctx.today(),
+    marketValued ? investmentStaleDays : STALE_AFTER_DAYS, marketValued);
+}
+
+export interface StaleBalance {
+  accountId: string;
+  name: string;
+  type: AccountType;
+  balanceCents: number | null;
+  /** When the value was last known, or null if it never was. */
+  date: ISODate | null;
+  message: string;
+}
+
+/** Investment and super accounts whose value has not been updated recently, longest ago first. */
+export function staleInvestmentBalances(ctx: Ctx): StaleBalance[] {
+  return listAccounts(ctx)
+    .filter((a) => a.status === 'active' && INVESTMENT_TYPES.includes(a.type) && (!a.balance || a.balance.stale))
+    .map((a) => {
+      const date = a.balance?.valuedOn ?? null;
+      const later = a.balance?.source === 'calculated' ? ' Transactions since then are included, but not changes in market value.' : '';
+      return {
+        accountId: a.id, name: a.name, type: a.type, balanceCents: a.balance?.balanceCents ?? null, date,
+        message: date ? `${a.name} was last updated on ${formatDate(date)}, ${a.balance!.ageDays} days ago.${later}` : `${a.name} has no balance yet, so it counts as $0.`,
+      };
+    })
+    .sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''));
 }
 
 export function listAccounts(ctx: Ctx, includeArchived = true): AccountDTO[] {
+  const { staleBalanceDays } = getSettings(ctx);
   const rows = ctx.db.all(`SELECT a.*,
       (SELECT COUNT(*) FROM transactions t WHERE t.account_id = a.id AND t.status = 'posted') AS tx_count,
       (SELECT MAX(imported_at) FROM imports i WHERE i.account_id = a.id) AS last_import,
@@ -340,7 +369,7 @@ export function listAccounts(ctx: Ctx, includeArchived = true): AccountDTO[] {
       linkedAccountId: str(r.linked_account_id),
       notes: str(r.notes),
       sortOrder: Number(r.sort_order ?? 0),
-      balance: accountBalance(ctx, String(r.id)),
+      balance: accountBalance(ctx, String(r.id), r.type as AccountType, staleBalanceDays),
       lastImportDate: r.last_import ? String(r.last_import).slice(0, 10) : null,
       lastStatementEnd: str(r.last_period_end),
       transactionCount: Number(r.tx_count ?? 0),

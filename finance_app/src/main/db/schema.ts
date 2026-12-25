@@ -222,12 +222,25 @@ ALTER TABLE trades ADD COLUMN reference TEXT;
 ALTER TABLE trades ADD COLUMN import_id TEXT;
 `;
 
+/**
+ * Goals: conservative and optimistic returns, yearly contribution increases, targets in today's dollars and
+ * income once reached. Existing goals keep their projection; blank returns and income follow the goal.
+ */
+const V6 = `
+ALTER TABLE goals ADD COLUMN low_rate_percent REAL;
+ALTER TABLE goals ADD COLUMN high_rate_percent REAL;
+ALTER TABLE goals ADD COLUMN contribution_increase_percent REAL NOT NULL DEFAULT 0;
+ALTER TABLE goals ADD COLUMN target_in_todays_dollars INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE goals ADD COLUMN income_rate_percent REAL;
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, description: 'Initial schema', up: (db) => db.exec(V1) },
   { version: 2, description: 'Learning from your documents', up: (db) => db.exec(V2) },
   { version: 3, description: 'Goals that cover several accounts', up: (db) => db.exec(V3) },
   { version: 4, description: 'Recurring items follow their transactions; budgets remember their CPI increase and rounding', up: (db) => db.exec(V4) },
   { version: 5, description: 'Share trades imported from a broker', up: (db) => db.exec(V5) },
+  { version: 6, description: 'Goal projections: range of returns, contribution increases, inflation and income', up: (db) => db.exec(V6) },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

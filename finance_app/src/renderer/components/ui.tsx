@@ -2,6 +2,7 @@ import type { TransactionTrade } from '../../shared/types';
 import { ReactNode, useEffect, useId, useRef, useState, KeyboardEvent as RKE } from 'react';
 import { formatMoney, formatUnitPrice, parseMoney } from '@domain/money';
 import { formatDate, relativeDays } from '@domain/dates';
+import { STALE_AFTER_DAYS } from '@domain/accounts';
 import { useApp } from '../lib/app';
 import type { DataStatus } from '../../shared/types';
 
@@ -104,10 +105,10 @@ export function StatusBadge({ status }: { status: DataStatus }) {
 }
 
 /** Shows how current a figure is, so an old balance never looks live. */
-export function Freshness({ date, source, today }: { date: string | null | undefined; source?: string | null; today: string }) {
+export function Freshness({ date, source, today, stale: known }: { date: string | null | undefined; source?: string | null; today: string; stale?: boolean }) {
   if (!date) return <span className="muted small">No date</span>;
   const age = Math.round((new Date(today).getTime() - new Date(date).getTime()) / 86400000);
-  const stale = age > 31;
+  const stale = known ?? age > STALE_AFTER_DAYS;
   return (
     <span className={`small ${stale ? '' : 'muted'}`} title={`As at ${formatDate(date, { long: true })}`}>
       {source ? `${source} · ` : ''}{age <= 0 ? 'as at today' : `last updated ${formatDate(date)}`} ({relativeDays(date, today)})

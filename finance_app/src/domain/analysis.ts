@@ -409,6 +409,8 @@ export interface DataWarning {
   accountId: string | null;
   severity: 'info' | 'warning';
   message: string;
+  /** The account's value can be brought up to date from the message. */
+  updateBalance?: boolean;
 }
 
 /** Warnings about gaps and stale data, so incomplete analysis is never presented as complete. */

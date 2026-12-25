@@ -35,6 +35,8 @@ export const CASH_TYPES: AccountType[] = ['transaction', 'savings', 'high-intere
 /** Where money moved in counts as "saved" on the dashboard. */
 export const SAVINGS_TYPES: AccountType[] = ['savings', 'high-interest-savings', 'offset', 'term-deposit', 'brokerage-cash', 'brokerage', 'superannuation'];
 export const INVESTMENT_TYPES: AccountType[] = ['brokerage', 'superannuation'];
+/** A balance older than this is marked "Not current". Investments and super use the person's own choice instead. */
+export const STALE_AFTER_DAYS = 31;
 
 export function isLiability(t: AccountType): boolean {
   return LIABILITY_TYPES.includes(t);
@@ -59,6 +61,9 @@ export interface BalancePoint {
 }
 
 export interface KnownBalance extends BalancePoint {
+  /** When the value itself was last known. For investments and super, later transactions do not count: they say nothing about market value. */
+  valuedOn?: ISODate;
+  /** Days since then. */
   ageDays: number;
   stale: boolean;
   label: string;
@@ -67,14 +72,16 @@ export interface KnownBalance extends BalancePoint {
 /**
  * The latest known balance for an account and how it is known. A statement balance followed
  * by later imported transactions becomes a *calculated* balance dated at the last transaction.
- * Nothing here is live: every figure carries its date.
+ * Nothing here is live: every figure carries its date. A market-valued account (investments, super)
+ * is only as current as its last statement or entered value, however recent its transactions are.
  */
 export function latestBalance(
   accountId: string,
   snapshots: BalancePoint[],
   transactions: { date: ISODate; amountCents: Cents }[],
   today: ISODate,
-  staleAfterDays = 31,
+  staleAfterDays = STALE_AFTER_DAYS,
+  marketValued = false,
 ): KnownBalance | null {
   const snap = snapshots.filter((s) => s.accountId === accountId).sort((a, b) => b.date.localeCompare(a.date))[0];
   if (!snap) return null;
@@ -90,12 +97,14 @@ export function latestBalance(
       note: `${formatDate(snap.date)} ${snap.source === 'manual' ? 'entered' : 'statement'} balance plus ${after.length} later transaction${after.length === 1 ? '' : 's'}`,
     };
   }
-  const age = diffDays(point.date, today);
+  const valuedOn = marketValued ? snap.date : point.date;
+  const age = diffDays(valuedOn, today);
   return {
     ...point,
+    valuedOn,
     ageDays: age,
     stale: age > staleAfterDays,
-    label: `${VALUE_SOURCE_LABEL[point.source]} · ${age <= 0 ? 'as at today' : `last updated ${formatDate(point.date)}`}`,
+    label: `${VALUE_SOURCE_LABEL[point.source]} · ${age <= 0 ? 'as at today' : `last updated ${formatDate(valuedOn)}`}`,
   };
 }
 

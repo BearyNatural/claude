@@ -1,11 +1,11 @@
-import { Ctx, UserError, analysisTransactions, categoryMap, getSettings, json, listAccounts, num, str, recordChange, updateSettings } from './core';
+import { Ctx, UserError, analysisTransactions, categoryMap, getSettings, json, listAccounts, num, str, recordChange, staleInvestmentBalances, updateSettings } from './core';
 import { recurringList } from './insights';
 import { listBills } from './budgeting';
 import { ISODate, addDays, addMonths, diffDays, formatDate, isValidDate, minDate } from '../../domain/dates';
 import { Cents, formatMoney, roundCents } from '../../domain/money';
 import { Frequency } from '../../domain/periods';
 import { CASH_TYPES } from '../../domain/accounts';
-import { Goal, GoalType, projectGoal } from '../../domain/planning/goals';
+import { Goal, GoalType, goalOutlook, oneOffLabel, projectGoal } from '../../domain/planning/goals';
 import { LoanInput, RepaymentFrequency, compareLoanResults, minimumRepayment, offsetAnnualEffect, simulateDebts, simulateLoan, PayoffOrder } from '../../domain/planning/loans';
 import { TermDeposit, tdLadder, tdSchedule } from '../../domain/planning/termDeposits';
 import { ForecastAssumptions, SAVINGS_INTEREST_ID, Scenario, ScenarioChange, Stream, StreamKind, compareScenarios, runForecast, scenarioTemplates } from '../../domain/planning/forecast';
@@ -20,11 +20,15 @@ function goalFromRow(r: Record<string, unknown>): Goal {
     id: String(r.id), name: String(r.name), type: r.type as GoalType, targetCents: Number(r.target_cents), currentCents: Number(r.current_cents),
     targetDate: str(r.target_date), contributionCents: Number(r.contribution_cents), contributionFrequency: r.contribution_frequency as Frequency,
     annualRatePercent: Number(r.rate_percent), oneOffs: json(r.one_offs, []),
+    lowRatePercent: num(r.low_rate_percent), highRatePercent: num(r.high_rate_percent), contributionIncreasePercent: Number(r.contribution_increase_percent ?? 0),
+    targetInTodaysDollars: !!r.target_in_todays_dollars, incomeRatePercent: num(r.income_rate_percent),
   };
 }
 
 export function listGoals(ctx: Ctx) {
   const all = listAccounts(ctx);
+  const outdated = new Set(staleInvestmentBalances(ctx).map((b) => b.accountId));
+  const { inflationPercent } = getSettings(ctx).forecast;
   const links = ctx.db.all('SELECT goal_id, account_id FROM goal_accounts');
   return ctx.db.all('SELECT * FROM goals ORDER BY created_at').map((r) => {
     const g = goalFromRow(r);
@@ -37,8 +41,8 @@ export function listGoals(ctx: Ctx) {
     if (accounts.length === 1) source = known.length ? `${accounts[0].name}: ${accounts[0].balance!.label}` : `${accounts[0].name} has no balance yet`;
     else if (accounts.length) source = `${accounts.length} accounts added together${missing ? `; ${missing} ${missing === 1 ? 'has' : 'have'} no balance yet` : ''}`;
     return {
-      ...goal, currentSource: source, accountIds: accounts.map((a) => a.id), projection: projectGoal(goal, ctx.today()),
-      accounts: accounts.map((a) => ({ id: a.id, name: a.name, balanceCents: a.balance?.balanceCents ?? null, balanceDate: a.balance?.date ?? null })),
+      ...goal, currentSource: source, accountIds: accounts.map((a) => a.id), projection: projectGoal(goal, ctx.today(), { inflationPercent }), outlook: goalOutlook(goal, ctx.today(), { inflationPercent }),
+      accounts: accounts.map((a) => ({ id: a.id, name: a.name, balanceCents: a.balance?.balanceCents ?? null, balanceDate: a.balance?.valuedOn ?? null, type: a.type, outdated: outdated.has(a.id) })),
     };
   });
 }
@@ -48,21 +52,54 @@ export function saveGoal(ctx: Ctx, g: Goal & { accountIds?: string[] }): string 
   if (g.targetCents <= 0) throw new UserError('Enter a target amount.');
   if (g.targetDate && !isValidDate(g.targetDate)) throw new UserError('The target date is not valid.');
   if (g.annualRatePercent < -50 || g.annualRatePercent > 50) throw new UserError('Enter an interest assumption between -50% and 50%.');
+  const between = (v: number | null | undefined, low: number, high: number) => v === null || v === undefined || (v >= low && v <= high);
+  if (!between(g.lowRatePercent, -50, 50) || !between(g.highRatePercent, -50, 50)) throw new UserError('Enter conservative and optimistic returns between -50% and 50%.');
+  if (g.lowRatePercent != null && g.lowRatePercent > g.annualRatePercent) throw new UserError('The conservative return is higher than the expected return. Swap them, or clear it to follow the expected return.');
+  if (g.highRatePercent != null && g.highRatePercent < g.annualRatePercent) throw new UserError('The optimistic return is lower than the expected return. Swap them, or clear it to follow the expected return.');
+  if (!between(g.contributionIncreasePercent, -20, 50)) throw new UserError('Enter a yearly contribution increase between -20% and 50%.');
+  if (!between(g.incomeRatePercent, 0, 100)) throw new UserError('Enter an income percentage between 0% and 100%.');
   const accountIds = [...new Set(g.accountIds ?? [])];
   for (const a of accountIds) if (!ctx.db.get('SELECT id FROM accounts WHERE id = ?', [a])) throw new UserError('One of those accounts no longer exists. Choose the accounts again.');
   const id = g.id || ctx.id();
   ctx.db.tx(() => {
-    ctx.db.run(`INSERT INTO goals(id, name, type, target_cents, current_cents, target_date, contribution_cents, contribution_frequency, rate_percent, one_offs, created_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?)
+    ctx.db.run(`INSERT INTO goals(id, name, type, target_cents, current_cents, target_date, contribution_cents, contribution_frequency, rate_percent, one_offs, created_at,
+        low_rate_percent, high_rate_percent, contribution_increase_percent, target_in_todays_dollars, income_rate_percent)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET name=excluded.name, type=excluded.type, target_cents=excluded.target_cents, current_cents=excluded.current_cents,
         target_date=excluded.target_date, contribution_cents=excluded.contribution_cents, contribution_frequency=excluded.contribution_frequency,
-        rate_percent=excluded.rate_percent, one_offs=excluded.one_offs`,
-      [id, g.name.trim(), g.type, g.targetCents, g.currentCents, g.targetDate ?? null, g.contributionCents, g.contributionFrequency, g.annualRatePercent, JSON.stringify(g.oneOffs ?? []), ctx.now()]);
+        rate_percent=excluded.rate_percent, one_offs=excluded.one_offs, low_rate_percent=excluded.low_rate_percent, high_rate_percent=excluded.high_rate_percent,
+        contribution_increase_percent=excluded.contribution_increase_percent, target_in_todays_dollars=excluded.target_in_todays_dollars, income_rate_percent=excluded.income_rate_percent`,
+      [id, g.name.trim(), g.type, g.targetCents, g.currentCents, g.targetDate ?? null, g.contributionCents, g.contributionFrequency, g.annualRatePercent, JSON.stringify(g.oneOffs ?? []), ctx.now(),
+        g.lowRatePercent ?? null, g.highRatePercent ?? null, g.contributionIncreasePercent ?? 0, g.targetInTodaysDollars ? 1 : 0, g.incomeRatePercent ?? null]);
     ctx.db.run('DELETE FROM goal_accounts WHERE goal_id = ?', [id]);
     for (const a of accountIds) ctx.db.run('INSERT INTO goal_accounts(goal_id, account_id) VALUES(?,?)', [id, a]);
   });
   ctx.changed('goals');
   return id;
+}
+
+/**
+ * Withdrawals planned in goals, as one-off amounts for the forecast. The same withdrawal entered in two
+ * goals that share an account is one payment. Super is not part of the forecast, so a withdrawal from a
+ * goal that covers only super is left out.
+ */
+export function plannedWithdrawals(ctx: Ctx): { oneOffs: ForecastAssumptions['oneOffs']; onlySuper: string[] } {
+  const today = ctx.today();
+  const types = new Map(listAccounts(ctx).map((a) => [a.id, a.type]));
+  const links = ctx.db.all('SELECT goal_id, account_id FROM goal_accounts');
+  const found: { accountIds: string[]; oneOff: ForecastAssumptions['oneOffs'][number] }[] = [];
+  const onlySuper: string[] = [];
+  for (const g of ctx.db.all('SELECT * FROM goals ORDER BY created_at').map(goalFromRow)) {
+    const accountIds = links.filter((l) => l.goal_id === g.id).map((l) => String(l.account_id));
+    const out = (g.oneOffs ?? []).filter((o) => o.amountCents < 0 && o.date >= today);
+    if (!out.length) continue;
+    if (accountIds.length && accountIds.every((a) => types.get(a) === 'superannuation')) { onlySuper.push(g.name); continue; }
+    out.forEach((o, n) => {
+      const same = found.some((f) => f.oneOff.date === o.date && f.oneOff.amountCents === o.amountCents && !f.oneOff.id.startsWith(`goal-${g.id}-`) && f.accountIds.some((a) => accountIds.includes(a)));
+      if (!same) found.push({ accountIds, oneOff: { id: `goal-${g.id}-${n}`, date: o.date, amountCents: o.amountCents, label: oneOffLabel(o), fromInvestments: o.fromInvestments || undefined, source: `Planned withdrawal in your goal “${g.name}”` } });
+    });
+  }
+  return { oneOffs: found.map((f) => f.oneOff).sort((a, b) => a.date.localeCompare(b.date)), onlySuper };
 }
 
 export function deleteGoal(ctx: Ctx, id: string): void {
@@ -456,6 +493,9 @@ export function buildAssumptions(ctx: Ctx, months = 12): BuiltAssumptions {
     warnings.push(`${deposits.accountsNeedingDetails.map((a) => a.name).join(', ')}: no maturity date yet, so not included. Add it on the Term deposits screen.`);
   }
   const brokerage = accounts.filter((a) => a.type === 'brokerage' && a.balance);
+  for (const b of staleInvestmentBalances(ctx).filter((x) => x.type === 'brokerage')) warnings.push(`${b.message} The forecast starts from that figure.`);
+  const planned = plannedWithdrawals(ctx);
+  if (planned.onlySuper.length) provenance.push(`Withdrawals planned in ${planned.onlySuper.map((n) => `“${n}”`).join(', ')} are not included, because super is not part of this forecast.`);
   const assumptions: ForecastAssumptions = {
     startDate: today,
     months,
@@ -469,7 +509,7 @@ export function buildAssumptions(ctx: Ctx, months = 12): BuiltAssumptions {
     startingInvestmentsCents: brokerage.reduce((a, x) => a + x.balance!.balanceCents, 0),
     keepSavingsInterest: !counts(SAVINGS_INTEREST_ID, 'savings-interest'),
     streams,
-    oneOffs: [],
+    oneOffs: planned.oneOffs,
     termDeposits: tds.map((t) => ({ id: t.id, label: `${t.institution}${t.name ? ` ${t.name}` : ''}`, maturityDate: t.maturityDate, principalCents: t.principalCents, maturityValueCents: t.schedule.maturityValueCents })),
     mortgage: forecastMortgage,
     lowBalanceThresholdCents: s.forecast.lowBalanceThresholdCents,
@@ -565,6 +605,8 @@ export function compareSnapshots(ctx: Ctx, aId: string, bId: string) {
   cmp('Forecast length', `${a.assumptions.months} months`, `${b.assumptions.months} months`);
   const streamText = (s: ForecastAssumptions) => s.streams.map((x) => `${x.name} ${formatMoney(x.amountCents)} ${x.frequency}${x.kept ? ' (kept)' : ''}`).sort().join('; ');
   cmp('Income and spending items', streamText(a.assumptions), streamText(b.assumptions));
+  const oneOffText = (s: ForecastAssumptions) => (s.oneOffs ?? []).map((x) => `${x.label} ${formatMoney(x.amountCents)} on ${formatDate(x.date)}`).join('; ') || 'None';
+  cmp('Planned one-off amounts', oneOffText(a.assumptions), oneOffText(b.assumptions));
   cmp('Scenario changes', a.changes.length, b.changes.length);
   return {
     a, b, assumptionDifferences: diffs,

@@ -5,6 +5,7 @@ import { useApp } from '../lib/app';
 import { Badge, Callout, Card, Checkbox, DataTable, DateText, Dialog, Empty, ErrorText, Explain, Freshness, Loading, Money, Page, Segmented, Stat, useMoneyText } from '../components/ui';
 import { BarList, ColumnChart, Meter } from '../components/charts';
 import { todayLocal } from '../components/pickers';
+import { OutdatedBalances } from '../components/balances';
 import { ACCOUNT_TYPE_LABEL, VALUE_SOURCE_LABEL, isLiability } from '@domain/accounts';
 import type { PeriodKind } from '@domain/periods';
 
@@ -66,7 +67,7 @@ export function Dashboard() {
               <li key={a.id} className="row-between">
                 <div>
                   <div>{a.name} <span className="muted small">· {ACCOUNT_TYPE_LABEL[a.type]}</span></div>
-                  {a.balance ? <Freshness date={a.balance.date} source={VALUE_SOURCE_LABEL[a.balance.source]} today={today} /> : <span className="muted small">No balance yet</span>}
+                  {a.balance ? <Freshness date={a.balance.valuedOn ?? a.balance.date} stale={a.balance.stale} source={VALUE_SOURCE_LABEL[a.balance.source]} today={today} /> : <span className="muted small">No balance yet</span>}
                 </div>
                 <strong>{a.balance ? <Money cents={isLiability(a.type) ? Math.abs(a.balance.balanceCents) : a.balance.balanceCents} /> : '—'}{isLiability(a.type) && a.balance ? <span className="muted small"> owed</span> : null}</strong>
               </li>
@@ -126,7 +127,8 @@ export function Dashboard() {
           {data.counts.needsCategory > 0 && <Callout kind="warn"><button className="btn btn-sm" onClick={() => navigate('inbox', { reason: 'Needs a category' })}>{data.counts.needsCategory} transaction{data.counts.needsCategory === 1 ? ' needs' : 's need'} a category</button> before {data.counts.needsCategory === 1 ? 'it' : 'they'} can be approved.</Callout>}
           {data.counts.ruleSuggestions > 0 && <Callout><button className="btn btn-sm" onClick={() => navigate('categories')}>{data.counts.ruleSuggestions} rule suggestion{data.counts.ruleSuggestions === 1 ? '' : 's'}</button> based on your corrections.</Callout>}
           {data.counts.transferSuggestions > 0 && <Callout><button className="btn btn-sm" onClick={() => navigate('categories', { tab: 'transfers' })}>{data.counts.transferSuggestions} possible transfer{data.counts.transferSuggestions === 1 ? '' : 's'}</button> between your accounts to confirm.</Callout>}
-          {data.warnings.map((w, i) => <Callout key={i} kind={w.severity === 'warning' ? 'warn' : 'neutral'}>{w.message}</Callout>)}
+          <OutdatedBalances />
+          {data.warnings.filter((w) => !w.updateBalance).map((w, i) => <Callout key={i} kind={w.severity === 'warning' ? 'warn' : 'neutral'}>{w.message}</Callout>)}
           {!data.warnings.length && !data.counts.inbox && <p className="muted">Nothing needs attention.</p>}
         </div>
       </Card>
