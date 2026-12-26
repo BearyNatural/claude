@@ -133,8 +133,10 @@ async function main() {
       if (!prev || prev.at < run.created_at) latest.set(jobKey(run, job), { at: run.created_at, ok: job.conclusion === 'success' });
     }
     if (run.conclusion === 'failure') {
-      const bad = jobs.filter((j) => j.conclusion === 'failure');
-      failed.push({ name: run.name, at: run.created_at, url: run.html_url, keys: bad.map((j) => jobKey(run, j)), jobs: bad.map((j) => `${j.name}${j.steps?.some((s) => s.conclusion === 'failure') ? ` (${j.steps.filter((s) => s.conclusion === 'failure').map((s) => s.name).join(', ')})` : ''}`) });
+      // A run also fails when GitHub cancels a job itself, e.g. when no runner was free in time.
+      const failedJobs = jobs.filter((j) => ['failure', 'timed_out'].includes(j.conclusion));
+      const bad = failedJobs.length ? failedJobs : jobs.filter((j) => j.conclusion === 'cancelled');
+      failed.push({ name: run.name, at: run.created_at, url: run.html_url, keys: bad.map((j) => jobKey(run, j)), jobs: bad.map((j) => `${j.name}${j.steps?.some((s) => s.conclusion === 'failure') ? ` (${j.steps.filter((s) => s.conclusion === 'failure').map((s) => s.name).join(', ')})` : j.conclusion === 'failure' ? '' : ` (${j.conclusion.replace('_', ' ')})`}`) });
     }
     for (const job of jobs) {
       const notes = (await gh(`/repos/${repo}/check-runs/${job.id}/annotations`).catch(() => [])) ?? [];
@@ -149,7 +151,8 @@ async function main() {
   }
   // A failure is fixed once every job that failed has passed in a later run of the same
   // workflow on the same branch. Those are reported but need nobody.
-  const open = failed.filter((f) => !f.keys.length || !f.keys.every((k) => latest.get(k)?.ok));
+  const passedLater = (f, k) => latest.get(k)?.ok && latest.get(k).at > f.at;
+  const open = failed.filter((f) => !f.keys.length || !f.keys.every((k) => passedLater(f, k)));
   const fixedSince = failed.filter((f) => !open.includes(f));
 
   // 2. Actions on a deprecated runtime: from the warnings and from the workflow files themselves.
