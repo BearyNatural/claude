@@ -24,7 +24,7 @@ const APP_ORIGIN = 'app://geranium';
 const EXTERNAL_ALLOWED = [
   // Geranium's own download page, release pages and change log (from the update banner).
   /^https:\/\/daydreaminginthecloud\.bearynatural\.dev\/geranium\/download\.html$/, /^https:\/\/github\.com\/BearyNatural\/claude\/(releases\/tag\/finance_app-v[\w.-]+|blob\/main\/finance_app\/CHANGELOG\.md)$/,
-  /^https:\/\/(www\.)?ato\.gov\.au\//, /^https:\/\/(www\.)?treasury\.gov\.au\//, /^https:\/\/(www\.)?legislation\.gov\.au\//, /^https:\/\/accounts\.google\.com\//, /^https:\/\/docs\.google\.com\//, /^https:\/\/console\.cloud\.google\.com\//, /^mailto:\?subject=/];
+  /^https:\/\/abr\.business\.gov\.au\/(ABN\/View\?abn=\d{11}|Tools\/WebServices)$/, /^https:\/\/(www\.)?ato\.gov\.au\//, /^https:\/\/(www\.)?treasury\.gov\.au\//, /^https:\/\/(www\.)?legislation\.gov\.au\//, /^https:\/\/accounts\.google\.com\//, /^https:\/\/docs\.google\.com\//, /^https:\/\/console\.cloud\.google\.com\//, /^mailto:\?subject=/];
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: false, corsEnabled: false } }]);
 

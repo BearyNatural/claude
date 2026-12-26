@@ -83,7 +83,7 @@ describe('payslip PDFs', () => {
       employer: null, employerAbn: '12345678901', payDate: '2026-07-30', periodStart: '2026-07-01', periodEnd: '2026-07-31',
       grossCents: 250000, paygCents: 45000, employerSuperCents: 28750, netCents: 205000, deductionsCents: 0,
     });
-    expect(r.warnings[0]).toMatch(/not printed on this payslip \(ABN 12 345 678 901\)/);
+    expect(r.warnings[0]).toMatch(/isn't in this payslip's text \(it may be part of a logo\) \(ABN 12 345 678 901\)/);
   });
 
   it('reads dates under column headings, allowances beside the earnings and a summary row above a YTD table', async () => {
@@ -110,7 +110,7 @@ describe('payslip PDFs', () => {
     payslipSaved(ctx, null, first.token, 'slip-1', { employer: 'Example Web Company Pty Ltd', payDate: '2026-07-30', grossCents: 250000, allowancesCents: 0, salarySacrificeCents: 0, paygCents: 45000, employerSuperCents: 28750, netCents: 205000 }, false);
     const next = await readPayslip(ctx, 'august.pdf', bytes);
     expect(next.employer).toBe('Example Web Company Pty Ltd');
-    expect(next.warnings.some((w) => /not printed on this payslip/.test(w))).toBe(false);
+    expect(next.warnings.some((w) => /part of a logo/.test(w))).toBe(false);
     // With layout learning switched off, the name still comes back from the ABN.
     updateSettings(ctx, { documentLearning: { layouts: false, model: false } });
     const plain = await readPayslip(ctx, 'august.pdf', bytes);

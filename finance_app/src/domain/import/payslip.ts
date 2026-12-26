@@ -233,7 +233,7 @@ export function parsePayslip(pages: PdfTextPage[]): PayslipRead {
   const abn = text.match(/\bABN\b\)?\s*:?\s*(\d{2}\s?\d{3}\s?\d{3}\s?\d{3})/i);
   out.employerAbn = abn ? abn[1].replace(/\s/g, '') : null;
   if (!out.employer) {
-    out.warnings.push(`The employer's name is not printed on this payslip${out.employerAbn ? ` (ABN ${formatAbn(out.employerAbn)}). Type it in — Geranium will remember it for this employer's next payslip` : '. Type it in'}.`);
+    out.warnings.push(`The employer's name isn't in this payslip's text (it may be part of a logo)${out.employerAbn ? ` (ABN ${formatAbn(out.employerAbn)}). Type it in — Geranium will remember it for this employer's next payslip` : '. Type it in'}.`);
   }
 
   const missing = (['gross', 'payg', 'net'] as Field[]).filter((f) => values[f] === undefined).map((f) => FIELD_NAME[f]);

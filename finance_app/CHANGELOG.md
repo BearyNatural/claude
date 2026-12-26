@@ -2,6 +2,12 @@
 
 Releases are on the [GitHub releases page](https://github.com/BearyNatural/claude/releases) (tags `finance_app-v<version>-build<n>`, marked as pre-releases while Geranium is at 0.x).
 
+## 0.11.0 — 26 December 2026
+
+- **Employer names from the ABN on a payslip.** Some payslips show the employer's name only as a logo, which Geranium can't read. The payslip form now links straight to that ABN on the Australian Government's ABN Lookup site.
+- **Optional: have the name filled in for you.** Add a free ABN Lookup key in Settings › Imports & learning, and Geranium looks up the registered name when a payslip gives only an ABN. This is off until you add a key. Only the ABN and your key are sent, never your pay or the payslip.
+- The message about a missing employer name now says it may be part of a logo.
+
 ## 0.10.1 — 26 December 2026
 
 - Maintenance: the desktop packaging tools use fixed releases of `tar` (8.1.12), `minimatch` (11.0.21) and `semver` (7.8.6), clearing new security advisories (development only — not part of the app).

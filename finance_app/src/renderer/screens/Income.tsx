@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, useApi, useAction } from '../lib/api';
 import { useApp } from '../lib/app';
 import { Badge, Callout, Card, Checkbox, DataTable, DateField, DateText, Dialog, ErrorText, Icon, Loading, Money, MoneyField, Page, Stat, TextField, useConfirm } from '../components/ui';
@@ -6,10 +6,46 @@ import { FySelect, todayLocal } from '../components/pickers';
 import { INCOME_TYPE_LABEL } from '@domain/categorise/categories';
 import { financialYearOf, fyRange, fyDisplay, previousFy } from '@domain/dates';
 import { formatMoney } from '@domain/money';
+import { abnPage } from '@domain/abn';
+import { formatAbn } from '@domain/import/payslip';
 import type { ApiOutput } from '../../main/api';
 
 type Slip = ApiOutput<'payslips.list'>[number];
 type SlipRead = NonNullable<ApiOutput<'payslips.readFile'>>;
+
+/**
+ * For a payslip whose employer is only identified by an ABN: the registered name, looked up
+ * straight away when the person has saved a lookup key, or the official page to check it on.
+ */
+function EmployerFromAbn({ abn, employer, onName }: { abn: string; employer: string; onName: (name: string, replace: boolean) => void }) {
+  const status = useApi('abnLookup.status', undefined, []);
+  const [found, setFound] = useState<string | null>(null);
+  const lookup = useAction(async () => { const r = await api('payslips.lookupEmployer', { abn }); setFound(r.name); onName(r.name, false); });
+  const started = useRef(false);
+  const hasKey = status.data?.hasKey ?? false;
+  useEffect(() => {
+    if (!hasKey || started.current) return;
+    started.current = true;
+    void lookup.run();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasKey]);
+  const page = <a href={abnPage(abn)} target="_blank" rel="noreferrer">Open this ABN on ABN Lookup</a>;
+  if (found) {
+    return (
+      <Callout kind="ok">
+        ABN {formatAbn(abn)} is registered to <strong>{found}</strong>, according to the Australian Business Register. You can change the name before saving; Geranium will remember it for this employer’s next payslip.
+        {employer.trim() !== found && <> <button className="btn btn-sm" onClick={() => onName(found, true)}>Use this name</button></>}
+      </Callout>
+    );
+  }
+  return (
+    <Callout kind="warn">
+      The employer’s name isn’t in this payslip’s text (it may be part of a logo), but its ABN is: {formatAbn(abn)}.{' '}
+      {lookup.pending ? 'Looking it up…' : <>Type the name in — Geranium will remember it for this employer’s next payslip. {page}{hasKey ? <> · <button className="btn btn-sm" onClick={() => lookup.run()}>Look it up again</button></> : <>, or add a free key in Settings › Imports &amp; learning to have names filled in.</>}</>}
+      <ErrorText error={lookup.error} />
+    </Callout>
+  );
+}
 
 function PayslipForm({ initial, read, onClose }: { initial?: Slip; read?: SlipRead; onClose: () => void }) {
   const { toast } = useApp();
@@ -21,6 +57,7 @@ function PayslipForm({ initial, read, onClose }: { initial?: Slip; read?: SlipRe
     deductionsCents: initial?.deductionsCents ?? read?.deductionsCents ?? 0, netCents: initial?.netCents ?? read?.netCents ?? 0, linkedTransactionId: initial?.linkedTransactionId ?? null,
   });
   const [keepFile, setKeepFile] = useState(true);
+  const abnOnly = read && !read.employer ? read.employerAbn : null;
   // Where an imported figure came from, when it wasn't the built-in rules.
   const from = (k: string) => (read?.sources[k] === 'layout' ? 'From your learned layout' : read?.sources[k] === 'model' ? 'Suggested by your model — please check' : undefined);
   const expectedNet = p.grossCents - p.salarySacrificeCents - p.paygCents - p.deductionsCents;
@@ -36,7 +73,8 @@ function PayslipForm({ initial, read, onClose }: { initial?: Slip; read?: SlipRe
           <>
             <p className="small muted">Read from {read.fileName}{read.found.length ? ` — found ${read.found.join(', ')}` : ''}. Check every figure against the payslip before saving; payslips are laid out differently by every employer. Your corrections teach Geranium this layout.</p>
             {read.learnedNote && <Callout kind="neutral">{read.learnedNote}</Callout>}
-            {read.warnings.map((w) => <Callout key={w} kind="warn">{w}</Callout>)}
+            {abnOnly && <EmployerFromAbn abn={abnOnly} employer={p.employer} onName={(name, replace) => setP((x) => (replace || !x.employer.trim() ? { ...x, employer: name } : x))} />}
+            {read.warnings.filter((w) => !abnOnly || !w.startsWith('The employer\'s name')).map((w) => <Callout key={w} kind="warn">{w}</Callout>)}
           </>
         )}
         <div className="form-grid">

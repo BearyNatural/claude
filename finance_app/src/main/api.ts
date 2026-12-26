@@ -9,6 +9,7 @@ import * as plan from './services/planning';
 import * as tax from './services/taxes';
 import * as docs from './services/documents';
 import * as taxDocs from './services/taxDocuments';
+import * as abn from './services/abnLookup';
 import * as learning from './services/learning';
 import * as updates from './services/updates';
 import type { UpdateSource } from './services/updates';
@@ -327,6 +328,9 @@ export function buildRegistry({ state, platform }: Deps) {
       if (!f) return null;
       return taxDocs.readPayslip(ctx(), f.name, f.bytes);
     }),
+    'payslips.lookupEmployer': m(z.object({ abn: z.string().max(20) }), (i) => abn.lookupEmployer(ctx(), i.abn)),
+    'abnLookup.status': m(none, () => abn.abnLookupStatus(ctx())),
+    'abnLookup.setKey': m(z.object({ key: z.string().max(100).nullable() }), (i) => abn.setAbnLookupKey(ctx(), i.key)),
     'payslips.delete': m(z.object({ id }), (i) => tax.deletePayslip(ctx(), i.id)),
     'taxEntries.list': m(z.object({ fy }), (i) => tax.listTaxEntries(ctx(), i.fy)),
     'taxEntries.save': m(z.object({ id: z.string().optional(), fy, kind: z.enum(tax.TAX_ENTRY_KINDS), description: z.string().min(1).max(300), amountCents: cents.positive(), date: iso.nullable().optional() }), (e) => tax.saveTaxEntry(ctx(), e)),

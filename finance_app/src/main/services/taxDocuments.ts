@@ -140,9 +140,9 @@ export async function readPayslip(ctx: Ctx, fileName: string, bytes: Uint8Array)
   r.warnings = r.warnings.filter((w) => !/^(Not found on the payslip|The pay date was not found|The employer's name)/.test(w));
   const missing = ['gross', 'payg', 'net'].filter((k) => v[k] === null || v[k] === undefined).map((k) => PAYSLIP_FIELD_NAME[k]);
   if (!r.employer) {
-    r.warnings.unshift(`The employer's name is not printed on this payslip${r.employerAbn ? ` (ABN ${formatAbn(r.employerAbn)}). Type it in — Geranium will remember it for this employer's next payslip` : '. Type it in'}.`);
+    r.warnings.unshift(`The employer's name isn't in this payslip's text (it may be part of a logo)${r.employerAbn ? ` (ABN ${formatAbn(r.employerAbn)}). Type it in — Geranium will remember it for this employer's next payslip` : '. Type it in'}.`);
   } else if (remembered && learned.sources.employer === 'rules' && r.employer === remembered) {
-    r.warnings.unshift(`The employer's name isn't printed on this payslip; “${remembered}” was filled in from an earlier payslip with ABN ${formatAbn(r.employerAbn!)}.`);
+    r.warnings.unshift(`The employer's name isn't in this payslip's text; “${remembered}” was filled in from an earlier payslip with ABN ${formatAbn(r.employerAbn!)}.`);
   }
   if (missing.length) r.warnings.push(`Not found on the payslip: ${missing.join(', ')}. Type ${missing.length === 1 ? 'it' : 'them'} in from the payslip.`);
   if (!r.payDate) r.warnings.push('The pay date was not found. Enter it before saving.');

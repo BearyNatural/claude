@@ -29,7 +29,7 @@ setSqlLoader(() => initSqlJs({ locateFile: () => sqlWasmUrl }));
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 /** Links the app may open (same list as the desktop app, plus the Google sign-in page). */
-const EXTERNAL_ALLOWED = [/^https:\/\/github\.com\/BearyNatural\/claude\/(releases\/tag\/finance_app-v[\w.-]+|blob\/main\/finance_app\/CHANGELOG\.md)$/, /^https:\/\/(www\.)?ato\.gov\.au\//, /^https:\/\/(www\.)?treasury\.gov\.au\//, /^https:\/\/(www\.)?legislation\.gov\.au\//, /^https:\/\/accounts\.google\.com\//, /^https:\/\/docs\.google\.com\//, /^https:\/\/console\.cloud\.google\.com\//];
+const EXTERNAL_ALLOWED = [/^https:\/\/github\.com\/BearyNatural\/claude\/(releases\/tag\/finance_app-v[\w.-]+|blob\/main\/finance_app\/CHANGELOG\.md)$/, /^https:\/\/abr\.business\.gov\.au\/(ABN\/View\?abn=\d{11}|Tools\/WebServices)$/, /^https:\/\/(www\.)?ato\.gov\.au\//, /^https:\/\/(www\.)?treasury\.gov\.au\//, /^https:\/\/(www\.)?legislation\.gov\.au\//, /^https:\/\/accounts\.google\.com\//, /^https:\/\/docs\.google\.com\//, /^https:\/\/console\.cloud\.google\.com\//];
 
 let pendingFile: PickedFile | null = null;
 let nextRequest = 1;

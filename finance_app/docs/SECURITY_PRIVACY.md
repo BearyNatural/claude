@@ -5,11 +5,11 @@ Geranium holds some of the most sensitive information a household has. The desig
 ## What Geranium never does
 
 - Log in to a bank, use Open Banking/CDR, or scrape websites. Data comes only from files the user chooses.
-- Send analytics, telemetry, crash reports or "phone home" update checks.
+- Send analytics, telemetry or crash reports.
 - Store data on a server. There is no Geranium account and no cloud copy.
 - Recommend financial products or decisions.
 
-The only network traffic the app can make is to Google, and only after the user connects Google Sheets and asks for an export (see *Network* below).
+The app goes online for three things only: a Google Sheets export the user asks for, the once-a-day update check (can be switched off), and looking up an employer's ABN once the user has added their own key (see *Network* below).
 
 ## Threat model
 
@@ -57,9 +57,10 @@ It does **not** protect against malware already running as the same user while t
 ## Network
 
 - The renderer cannot make network requests: CSP `connect-src 'none'`, and the session blocks every request that is not `app://`.
-- The main process uses one guarded `fetch` that only allows HTTPS to `oauth2.googleapis.com`, `sheets.googleapis.com` and `www.googleapis.com` (Google Sheets export) and `api.github.com` (the update check). Every request (time, host, path, status — never content) is recorded in **Settings › Privacy & security › Network log**.
+- The main process uses one guarded `fetch` that only allows HTTPS to `oauth2.googleapis.com`, `sheets.googleapis.com` and `www.googleapis.com` (Google Sheets export) `api.github.com` (the update check) and `abr.business.gov.au` (ABN lookup). Every request (time, host, path, status — never content) is recorded in **Settings › Privacy & security › Network log**.
 - **Update check** (on by default, Settings › Preferences › About & updates): at most once a day the desktop app reads GitHub's public list of releases (`/repos/BearyNatural/claude/releases`, no token, no identifiers beyond what any web request carries) and the browser version reads `version.json` from its own website. Only a well-formed, newer version is offered, and only links to Geranium's download page, release pages and change log are opened. Release notes are shown as plain text, never as HTML. Nothing is installed automatically.
-- Links open in the user's own browser only for an allow-list of sites: official sources (ATO, Treasury, legislation.gov.au), Google's sign-in and consent pages, the Google Cloud console (to create an OAuth client), Google Sheets (to open an exported spreadsheet), and Geranium's own download page, release pages and change log.
+- **ABN lookup** (off until the user saves their own key, Settings › Imports & learning): when a payslip has an ABN but no employer name, the app asks the Australian Business Register's official JSON service for the registered name. The request carries the ABN and the key, nothing else; as the service requires, both are in the address, over HTTPS. The key identifies the user to the Register. It is stored in the encrypted database, and is checked with the ATO's own public ABN before being saved. The JSONP answer is unwrapped and parsed as data, never run, and only an answer for the ABN asked about is accepted.
+- Links open in the user's own browser only for an allow-list of sites: official sources (ATO, Treasury, legislation.gov.au, ABN Lookup), Google's sign-in and consent pages, the Google Cloud console (to create an OAuth client), Google Sheets (to open an exported spreadsheet), and Geranium's own download page, release pages and change log.
 
 ### Google Sheets
 

@@ -6,6 +6,7 @@ import { useApp } from '../lib/app';
 import { Badge, Callout, Card, Checkbox, DataTable, DateField, ErrorText, Loading, NumberField, Page, SelectField, Tabs, TextField, useConfirm } from '../components/ui';
 import type { AppSettings, ReminderType } from '../../shared/types';
 import { formatDate } from '@domain/dates';
+import { ABN_KEY_PAGE } from '@domain/abn';
 
 const REMINDER_LABEL: Record<ReminderType, string> = {
   bills: 'Bills due', termDeposits: 'Term deposits maturing', taxReview: 'Tax time (July–October)', insurance: 'Insurance renewals', goals: 'Monthly goal check-in',
@@ -123,7 +124,7 @@ function Security() {
           <Checkbox label={IS_WEB ? 'Lock when you switch to another tab or window' : 'Lock when Geranium is minimised'} checked={a.onMinimise} onChange={(v) => update({ autoLock: { ...a, onMinimise: v } })} />
         </div>
       </Card>
-      <Card title="Network activity this session" sub="Geranium only goes online when you export to Google Sheets. Every request is listed here (no content is logged).">
+      <Card title="Network activity this session" sub="Geranium only goes online to export to Google Sheets, check for a new version, and look up an employer’s ABN if you have added a key. Every request is listed here (no content is logged).">
         <DataTable rows={log.data ?? []} rowKey={(r) => r.at + r.host} empty={<p className="muted">No network requests have been made.</p>} columns={[
           { key: 't', header: 'Time', render: (r) => new Date(r.at).toLocaleTimeString('en-AU') },
           { key: 'h', header: 'Host', render: (r) => r.host },
@@ -197,12 +198,39 @@ function DocumentLearning({ s }: { s: AppSettings }) {
   );
 }
 
+/** Optional: the person's own key for the Australian Business Register's lookup service. */
+function AbnLookup() {
+  const { toast } = useApp();
+  const q = useApi('abnLookup.status', undefined, []);
+  const [key, setKey] = useState('');
+  const save = useAction(async () => { await api('abnLookup.setKey', { key }); setKey(''); q.reload(); toast('Key saved. Employer names will be looked up when a payslip only gives an ABN.', 'success'); });
+  const remove = useAction(async () => { await api('abnLookup.setKey', { key: null }); q.reload(); toast('Key removed. Geranium no longer looks up ABNs.', 'success'); });
+  return (
+    <Card title="Employer names from ABNs" sub="Optional — uses the Australian Government’s free ABN Lookup service">
+      <div className="stack">
+        <p className="small">Some payslips show the employer’s name only as a logo, which Geranium can’t read. With a key, Geranium looks up the ABN printed on the payslip and fills in the registered name. Only the ABN and your key are sent to the Australian Business Register — never your name, pay or the payslip.</p>
+        {q.data?.hasKey ? (
+          <div className="row"><Badge kind="ok">On</Badge><button className="btn btn-sm" disabled={remove.pending} onClick={() => remove.run()}>Remove key</button></div>
+        ) : (
+          <>
+            <p className="small">The key (called an <em>authentication GUID</em>) is free, and the Register emails it to you after you <a href={ABN_KEY_PAGE} target="_blank" rel="noreferrer">register for web services</a>.</p>
+            <TextField label="ABN Lookup key" value={key} onChange={setKey} placeholder="01234567-89ab-cdef-0123-456789abcdef" maxLength={100} />
+            <div className="row"><button className="btn btn-primary btn-sm" disabled={!key.trim() || save.pending} onClick={() => save.run()}>{save.pending ? 'Checking the key…' : 'Check and save'}</button></div>
+          </>
+        )}
+        <ErrorText error={save.error ?? remove.error} />
+      </div>
+    </Card>
+  );
+}
+
 function ImportRules({ s }: { s: AppSettings }) {
   const update = useSettingsUpdate();
   const st = s.staging;
   return (
     <div className="stack-lg">
     <DocumentLearning s={s} />
+    <AbnLookup />
     <Card title="When imported transactions wait for review" sub="Waiting transactions are not included in figures until approved">
       <div className="stack">
         <Checkbox label="The file reader was unsure, or the category is unclear" checked={st.lowConfidence} onChange={(v) => update({ staging: { ...st, lowConfidence: v } })} />
