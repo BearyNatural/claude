@@ -9,6 +9,7 @@ import { formatMoney } from '@domain/money';
 import { abnPage } from '@domain/abn';
 import { AbnKeyForm } from '../components/abn';
 import { formatAbn } from '@domain/import/payslip';
+import { readUnnamedEmployer } from '@domain/tax/payslips';
 import type { ApiOutput } from '../../main/api';
 
 type Slip = ApiOutput<'payslips.list'>[number];
@@ -48,7 +49,7 @@ function EmployerNotRead({ abn, deposit, employer, onName }: { abn: string | nul
           The employer’s name isn’t in this payslip’s text (it may be part of a logo).{' '}
           {deposit
             ? <><strong>{deposit.name}</strong> comes from the matching pay deposit on {formatDate(deposit.date)} in your bank transactions. Banks often shorten names, so correct it if you need to.{remembers}</>
-            : <>Type it in.{remembers}</>}
+            : <>Type it in, or leave it blank and add it later.{remembers}</>}
         </div>
         {abn && (
           <div className="row">
@@ -67,8 +68,10 @@ function EmployerNotRead({ abn, deposit, employer, onName }: { abn: string | nul
 
 function PayslipForm({ initial, read, onClose }: { initial?: Slip; read?: SlipRead; onClose: () => void }) {
   const { toast } = useApp();
+  // A payslip saved without its employer's name shows an empty box to fill in, not the stand-in.
+  const unnamed = initial ? readUnnamedEmployer(initial.employer) : null;
   const [p, setP] = useState({
-    id: initial?.id ?? '', employer: initial?.employer ?? read?.employer ?? read?.depositEmployer?.name ?? '', payDate: initial?.payDate ?? read?.payDate ?? todayLocal(),
+    id: initial?.id ?? '', employer: unnamed ? '' : initial?.employer ?? read?.employer ?? read?.depositEmployer?.name ?? '', payDate: initial?.payDate ?? read?.payDate ?? todayLocal(),
     periodStart: initial?.periodStart ?? read?.periodStart ?? null, periodEnd: initial?.periodEnd ?? read?.periodEnd ?? null,
     grossCents: initial?.grossCents ?? read?.grossCents ?? 0, allowancesCents: initial?.allowancesCents ?? read?.allowancesCents ?? 0, salarySacrificeCents: initial?.salarySacrificeCents ?? read?.salarySacrificeCents ?? 0,
     taxableCents: initial?.taxableCents ?? null, paygCents: initial?.paygCents ?? read?.paygCents ?? 0, employerSuperCents: initial?.employerSuperCents ?? read?.employerSuperCents ?? 0,
@@ -81,7 +84,10 @@ function PayslipForm({ initial, read, onClose }: { initial?: Slip; read?: SlipRe
   const expectedNet = p.grossCents - p.salarySacrificeCents - p.paygCents - p.deductionsCents;
   const save = useAction(async () => {
     const r = await api('payslips.save', { ...p, ...(read ? { sourceToken: read.token, keepFile } : {}) });
-    toast(r.linkedTransactionId ? 'Payslip saved and linked to the matching pay deposit.' : 'Payslip saved. No matching deposit was found yet.', 'success');
+    toast([
+      r.linkedTransactionId ? 'Payslip saved and linked to the matching pay deposit.' : 'Payslip saved. No matching deposit was found yet.',
+      !r.named ? 'Open it from the list to add the employer’s name.' : r.alsoNamed ? `The name was also added to ${r.alsoNamed === 1 ? 'another payslip' : `${r.alsoNamed} other payslips`} with the same ABN.` : '',
+    ].filter(Boolean).join(' '), 'success');
     onClose();
   });
   return (
@@ -96,8 +102,9 @@ function PayslipForm({ initial, read, onClose }: { initial?: Slip; read?: SlipRe
             {read.warnings.filter((w) => !notRead || !w.startsWith('The employer\'s name')).map((w) => <Callout key={w} kind="warn">{w}</Callout>)}
           </>
         )}
+        {unnamed?.abn && <EmployerNotRead abn={unnamed.abn} deposit={null} employer={p.employer} onName={(name, replace) => setP((x) => (replace || !x.employer.trim() ? { ...x, employer: name } : x))} />}
         <div className="form-grid">
-          <TextField label="Employer" value={p.employer} onChange={(v) => setP({ ...p, employer: v })} hint={from('employer') ?? (notRead && read.depositEmployer && p.employer === read.depositEmployer.name ? 'From your bank deposit — please check' : undefined)} />
+          <TextField label="Employer" value={p.employer} onChange={(v) => setP({ ...p, employer: v })} hint={!p.employer.trim() ? 'You can leave this blank and add it later' : from('employer') ?? (notRead && read.depositEmployer && p.employer === read.depositEmployer.name ? 'From your bank deposit — please check' : undefined)} />
           <DateField label="Pay date" value={p.payDate} onChange={(v) => v && setP({ ...p, payDate: v })} hint={from('payDate')} />
           <DateField label="Period start" value={p.periodStart} onChange={(v) => setP({ ...p, periodStart: v })} hint={from('periodStart')} />
           <DateField label="Period end" value={p.periodEnd} onChange={(v) => setP({ ...p, periodEnd: v })} hint={from('periodEnd')} />

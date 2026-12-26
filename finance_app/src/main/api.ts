@@ -30,6 +30,7 @@ import { financialYearOf, fyRange } from '../domain/dates';
 import { DOCUMENT_KIND_LABEL } from './services/documents';
 import { reportToSheet } from './services/output';
 import { toCsv } from '../domain/output/csv';
+import { inputErrorMessage } from './inputErrors';
 
 /** Things only the Electron shell can do (dialogs, opening files). Injected so the API is testable. */
 export interface Platform {
@@ -318,9 +319,9 @@ export function buildRegistry({ state, platform }: Deps) {
     'tax.currentFy': m(none, () => financialYearOf(ctx().today())),
     'tax.bas': m(z.object({ fy, quarter: z.number().int().min(0).max(3) }), (i) => tax.basPreparation(ctx(), i.fy, i.quarter)),
     'payslips.list': m(z.object({ fy: fy.optional() }).optional(), (i) => tax.listPayslips(ctx(), i?.fy)),
-    'payslips.save': m(z.object({ id: z.string(), employer: z.string().min(1).max(100), payDate: iso, periodStart: iso.nullable().optional(), periodEnd: iso.nullable().optional(), grossCents: cents.positive(), allowancesCents: cents.nonnegative(), salarySacrificeCents: cents.nonnegative(), taxableCents: cents.nullable().optional(), paygCents: cents.nonnegative(), employerSuperCents: cents.nonnegative(), deductionsCents: cents.nonnegative(), netCents: cents.nonnegative(), linkedTransactionId: z.string().nullable().optional(), sourceToken: z.string().max(100).nullable().optional(), keepFile: z.boolean().optional() }), ({ sourceToken, keepFile, ...p }) => {
-      const r = tax.savePayslip(ctx(), p as never);
-      if (sourceToken) taxDocs.payslipSaved(ctx(), state.demo ? null : store(), sourceToken, r.id, p, !!keepFile);
+    'payslips.save': m(z.object({ id: z.string(), employer: z.string().max(100), payDate: iso, periodStart: iso.nullable().optional(), periodEnd: iso.nullable().optional(), grossCents: cents.positive(), allowancesCents: cents.nonnegative(), salarySacrificeCents: cents.nonnegative(), taxableCents: cents.nullable().optional(), paygCents: cents.nonnegative(), employerSuperCents: cents.nonnegative(), deductionsCents: cents.nonnegative(), netCents: cents.nonnegative(), linkedTransactionId: z.string().nullable().optional(), sourceToken: z.string().max(100).nullable().optional(), keepFile: z.boolean().optional() }), ({ sourceToken, keepFile, ...p }) => {
+      const r = tax.savePayslip(ctx(), p as never, sourceToken ? taxDocs.payslipAbn(sourceToken) : null);
+      if (sourceToken) taxDocs.payslipSaved(ctx(), state.demo ? null : store(), sourceToken, r.id, { ...p, employer: r.named ? p.employer : '' }, !!keepFile);
       return r;
     }),
     'payslips.readFile': m(none, async () => {
@@ -505,8 +506,7 @@ export async function dispatch(registry: Registry, state: AppState, method: stri
   if (!PUBLIC_METHODS.has(method) && !state.ctx) return { ok: false, error: { code: 'LOCKED', message: 'Geranium is locked.' } };
   const parsed = entry.schema.safeParse(input ?? undefined);
   if (!parsed.success) {
-    const first = parsed.error.issues[0];
-    return { ok: false, error: { code: 'INVALID', message: `Please check the details entered${first?.path?.length ? ` (${first.path.join('.')})` : ''}: ${first?.message ?? 'invalid'}.` } };
+    return { ok: false, error: { code: 'INVALID', message: inputErrorMessage(parsed.error.issues, input) } };
   }
   try {
     return { ok: true, data: await entry.handler(parsed.data) };

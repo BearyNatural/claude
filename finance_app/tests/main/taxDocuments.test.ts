@@ -5,10 +5,10 @@ import { extractPdfText } from '@main/import/pdfExtract';
 import { parseEssStatement, isEssStatement } from '@domain/import/essStatement';
 import { parsePayslip } from '@domain/import/payslip';
 import { emptyTaxInput, estimateTax } from '@domain/tax/australia/estimator';
-import { readEssStatement, saveEssStatement, readPayslip, payslipSaved } from '@main/services/taxDocuments';
-import { employerFromDeposit } from '@domain/tax/payslips';
+import { readEssStatement, saveEssStatement, readPayslip, payslipAbn, payslipSaved } from '@main/services/taxDocuments';
+import { employerFromDeposit, unnamedEmployer } from '@domain/tax/payslips';
 import { guessPayee } from '@domain/categorise/clean';
-import { listTaxEntries, taxEstimate } from '@main/services/taxes';
+import { listPayslips, listTaxEntries, savePayslip, taxEstimate } from '@main/services/taxes';
 import { saveAccount, updateSettings } from '@main/services/core';
 
 describe('employee share scheme statements', () => {
@@ -109,7 +109,9 @@ describe('payslip PDFs', () => {
     const bytes = await makePdf([payslipSideBySideYtd()]);
     const first = await readPayslip(ctx, 'july.pdf', bytes);
     expect(first.employer).toBeNull();
-    payslipSaved(ctx, null, first.token, 'slip-1', { employer: 'Example Web Company Pty Ltd', payDate: '2026-07-30', grossCents: 250000, allowancesCents: 0, salarySacrificeCents: 0, paygCents: 45000, employerSuperCents: 28750, netCents: 205000 }, false);
+    const slip = { id: '', employer: 'Example Web Company Pty Ltd', payDate: '2026-07-30', grossCents: 250000, allowancesCents: 0, salarySacrificeCents: 0, paygCents: 45000, employerSuperCents: 28750, deductionsCents: 0, netCents: 205000 };
+    expect(savePayslip(ctx, slip, payslipAbn(first.token))).toMatchObject({ named: true, alsoNamed: 0 });
+    payslipSaved(ctx, null, first.token, 'slip-1', slip, false);
     const next = await readPayslip(ctx, 'august.pdf', bytes);
     expect(next.employer).toBe('Example Web Company Pty Ltd');
     expect(next.warnings.some((w) => /part of a logo/.test(w))).toBe(false);
@@ -118,6 +120,37 @@ describe('payslip PDFs', () => {
     const plain = await readPayslip(ctx, 'august.pdf', bytes);
     expect(plain.employer).toBe('Example Web Company Pty Ltd');
     expect(plain.warnings[0]).toMatch(/filled in from an earlier payslip/);
+  });
+
+  it('saves a payslip without its employer’s name, and names them all once one is named', async () => {
+    const ctx = await testCtx();
+    const bytes = await makePdf([payslipSideBySideYtd()]);
+    const abn = (await readPayslip(ctx, 'july.pdf', bytes)).employerAbn!;
+    const slip = { id: '', employer: '  ', payDate: '2026-07-30', grossCents: 250000, allowancesCents: 0, salarySacrificeCents: 0, paygCents: 45000, employerSuperCents: 28750, deductionsCents: 0, netCents: 205000 };
+    const import1 = async (payDate: string) => {
+      const read = await readPayslip(ctx, 'slip.pdf', bytes);
+      const r = savePayslip(ctx, { ...slip, payDate }, payslipAbn(read.token));
+      payslipSaved(ctx, null, read.token, r.id, { ...slip, employer: '', payDate }, false);
+      return r;
+    };
+    const july = await import1('2026-07-30');
+    await import1('2026-08-30');
+    expect(july.named).toBe(false);
+    const names = () => listPayslips(ctx).map((p) => p.employer);
+    const standIn = unnamedEmployer(abn);
+    expect(standIn).toMatch(/^Employer not named \(ABN \d\d \d{3} \d{3} \d{3}\)$/);
+    expect(names()).toEqual([standIn, standIn]);
+    // The stand-in is never taken for the employer's name on the next payslip.
+    expect((await readPayslip(ctx, 'next.pdf', bytes)).employer).toBeNull();
+    // One with no ABN, and one from another employer, are left alone below.
+    savePayslip(ctx, { ...slip, payDate: '2026-06-01' });
+    savePayslip(ctx, { ...slip, employer: 'Sample Bakery', payDate: '2026-05-01' });
+    // Saving it again still blank keeps the ABN.
+    savePayslip(ctx, { ...slip, id: july.id, grossCents: 250001 });
+    expect(names()).toEqual([standIn, standIn, 'Employer not named', 'Sample Bakery']);
+    expect(savePayslip(ctx, { ...slip, id: july.id, employer: 'Example Web Company' })).toMatchObject({ named: true, alsoNamed: 1 });
+    expect(names()).toEqual(['Example Web Company', 'Example Web Company', 'Employer not named', 'Sample Bakery']);
+    expect((await readPayslip(ctx, 'next.pdf', bytes)).employer).toBe('Example Web Company');
   });
 
   it('fills in the employer from the matching pay deposit when the payslip does not name it', async () => {

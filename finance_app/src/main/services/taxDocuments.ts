@@ -1,4 +1,4 @@
-import { Ctx, UserError, getSecretValue, setSecretValue } from './core';
+import { Ctx, UserError } from './core';
 import { extractPdfText } from '../import/pdfExtract';
 import { isEssStatement, parseEssStatement, EssStatement } from '../../domain/import/essStatement';
 import { formatAbn, parsePayslip, PayslipRead } from '../../domain/import/payslip';
@@ -6,7 +6,7 @@ import { ISODate } from '../../domain/dates';
 import { DocumentStore, addDocument, linkDocument } from './documents';
 import { applyLearning, docFromPages, FIELD_SPECS, learnFrom } from './learning';
 import type { Doc, Source } from '../../domain/learning/documentLearning';
-import { TaxEntryKind, employerFromPayDeposit } from './taxes';
+import { TaxEntryKind, employerFromPayDeposit, rememberedEmployer } from './taxes';
 
 /**
  * Tax documents read from PDFs: employee share scheme statements and payslips. Reading never
@@ -98,9 +98,6 @@ export function saveEssStatement(ctx: Ctx, store: DocumentStore | null, e: EssIn
 
 /* ------------------------------ payslips ------------------------------ */
 
-/** Employer names typed in for payslips that only print the employer's ABN, by ABN. */
-const EMPLOYERS_KEY = 'payslipEmployersByAbn';
-
 const PAYSLIP_FIELD_NAME: Record<string, string> = { gross: 'gross pay', payg: 'tax withheld', net: 'net pay' };
 
 export type PayslipReadResult = PayslipRead & {
@@ -117,7 +114,7 @@ export type PayslipReadResult = PayslipRead & {
 export async function readPayslip(ctx: Ctx, fileName: string, bytes: Uint8Array): Promise<PayslipReadResult> {
   const pages = await pdfPages(bytes);
   const r = parsePayslip(pages);
-  const remembered = r.employerAbn ? getSecretValue<Record<string, string>>(ctx, EMPLOYERS_KEY)?.[r.employerAbn] : undefined;
+  const remembered = r.employerAbn ? rememberedEmployer(ctx, r.employerAbn) : undefined;
   if (!r.employer && remembered) r.employer = remembered;
 
   // What has been learned from earlier payslips comes before the built-in rules.
@@ -142,7 +139,7 @@ export async function readPayslip(ctx: Ctx, fileName: string, bytes: Uint8Array)
   r.warnings = r.warnings.filter((w) => !/^(Not found on the payslip|The pay date was not found|The employer's name)/.test(w));
   const missing = ['gross', 'payg', 'net'].filter((k) => v[k] === null || v[k] === undefined).map((k) => PAYSLIP_FIELD_NAME[k]);
   if (!r.employer) {
-    r.warnings.unshift(`The employer's name isn't in this payslip's text (it may be part of a logo)${r.employerAbn ? ` (ABN ${formatAbn(r.employerAbn)}). Type it in — Geranium will remember it for this employer's next payslip` : '. Type it in'}.`);
+    r.warnings.unshift(`The employer's name isn't in this payslip's text (it may be part of a logo)${r.employerAbn ? ` (ABN ${formatAbn(r.employerAbn)}). Type it in and Geranium will remember it for this employer's next payslip, or leave it blank and add it later` : '. Type it in, or leave it blank and add it later'}.`);
   } else if (remembered && learned.sources.employer === 'rules' && r.employer === remembered) {
     r.warnings.unshift(`The employer's name isn't in this payslip's text; “${remembered}” was filled in from an earlier payslip with ABN ${formatAbn(r.employerAbn!)}.`);
   }
@@ -156,7 +153,7 @@ export async function readPayslip(ctx: Ctx, fileName: string, bytes: Uint8Array)
   return {
     ...r, token, fileName, sources: learned.sources,
     depositEmployer: !r.employer && r.netCents !== null && r.payDate ? employerFromPayDeposit(ctx, r.netCents, r.payDate) : null,
-    learnedNote: learned.layout ? `Read using the layout Geranium learned from your earlier ${learned.layout.name} payslip${learned.layout.documents === 1 ? '' : 's'} (${learned.layout.documents}).` : null,
+    learnedNote: learned.layout ? `Read using the layout Geranium learned from your earlier ${learned.layout.name === 'Payslip' ? '' : `${learned.layout.name} `}payslip${learned.layout.documents === 1 ? '' : 's'} (${learned.layout.documents}).` : null,
   };
 }
 
@@ -165,16 +162,17 @@ export interface ConfirmedPayslip {
   salarySacrificeCents: number; paygCents: number; employerSuperCents: number; netCents: number;
 }
 
+/** The employer's ABN on a payslip file that has been read but not saved yet. */
+export const payslipAbn = (token: string): string | null => held.get(token)?.abn ?? null;
+
 /**
  * After a payslip that was read from a file is saved: learn from the confirmed figures (its layout
- * and the on-device model, as switched on in Settings), remember the employer by ABN, and keep the
- * file if asked.
+ * and the on-device model, as switched on in Settings) and keep the file if asked.
  */
 export function payslipSaved(ctx: Ctx, store: DocumentStore | null, token: string, payslipId: string, p: ConfirmedPayslip, keepFile: boolean): void {
   const f = held.get(token);
   if (!f) return;
   const employer = p.employer.trim();
-  if (f.abn && employer) setSecretValue(ctx, EMPLOYERS_KEY, { ...(getSecretValue<Record<string, string>>(ctx, EMPLOYERS_KEY) ?? {}), [f.abn]: employer });
   if (f.doc) {
     learnFrom(ctx, 'payslip', f.doc, {
       gross: p.grossCents, allowances: p.allowancesCents, salarySacrifice: p.salarySacrificeCents, payg: p.paygCents, employerSuper: p.employerSuperCents,

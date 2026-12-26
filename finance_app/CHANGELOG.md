@@ -2,6 +2,11 @@
 
 Releases are on the [GitHub releases page](https://github.com/BearyNatural/claude/releases) (tags `finance_app-v<version>-build<n>`, marked as pre-releases while Geranium is at 0.x).
 
+## 0.11.2 — not released yet
+
+- **A payslip can be saved without the employer's name.** Leave it blank and the payslip is listed as "Employer not named" with its ABN. Open it from the list to add the name later. Naming one payslip also names any others waiting with the same ABN, and the name is filled in on that employer's next payslip.
+- **Error messages in plain words.** Every form now says which box needs attention and what it needs, such as "Enter the gross pay. It must be more than $0.", instead of a technical message. If several boxes need fixing, up to three are listed at once.
+
 ## 0.11.1 — 26 December 2026
 
 - **Employer names filled in with no setup.** When a payslip's employer can't be read, Geranium finds the matching pay deposit in your bank transactions (same amount, within four days of the pay date) and fills in the name from there for you to check. Nothing is sent anywhere.

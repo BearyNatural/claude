@@ -1,10 +1,10 @@
 import { SUPER_CATEGORY_ENTRY_KIND } from '../../domain/categorise/superannuation';
 import { DEDUCTION_LABELS } from '../../domain/categorise/categories';
 import { guessPayee } from '../../domain/categorise/clean';
-import { Ctx, NOT_IN_SUPER, UserError, bool, getSettings, num, str, listAccounts, recordChange } from './core';
+import { Ctx, NOT_IN_SUPER, UserError, bool, getSecretValue, getSettings, num, setSecretValue, str, listAccounts, recordChange } from './core';
 import { ISODate, financialYearOf, fyRange, fyDisplay, formatDate, addDays, diffDays, isValidDate } from '../../domain/dates';
 import { Cents, formatMoney, parseMoney, roundCents } from '../../domain/money';
-import { Payslip, employerFromDeposit, matchPayslipDeposit, payslipIssues, payslipTotals } from '../../domain/tax/payslips';
+import { Payslip, employerFromDeposit, matchPayslipDeposit, payslipIssues, payslipTotals, readUnnamedEmployer, unnamedEmployer } from '../../domain/tax/payslips';
 import { TaxInput, emptyTaxInput, estimateTax } from '../../domain/tax/australia/estimator';
 import { rulesFor, SUPPORTED_YEARS } from '../../domain/tax/australia/rules';
 import { basQuarters, basSummary, gstIncluded, gstTurnoverNote, GstTx } from '../../domain/tax/gst';
@@ -53,27 +53,45 @@ export function employerFromPayDeposit(ctx: Ctx, netCents: number, payDate: ISOD
   return d && name ? { name, date: d.date } : null;
 }
 
-export function savePayslip(ctx: Ctx, p: Payslip): { id: string; issues: string[]; linkedTransactionId: string | null } {
-  if (!p.employer.trim()) throw new UserError('Enter the employer.');
+/** Employers' names by ABN, for payslips that print only the ABN. */
+const EMPLOYERS_KEY = 'payslipEmployersByAbn';
+
+export const rememberedEmployer = (ctx: Ctx, abn: string): string | undefined => getSecretValue<Record<string, string>>(ctx, EMPLOYERS_KEY)?.[abn];
+
+/**
+ * Save a payslip. The employer's name can be left blank and added later: until then the payslip is
+ * listed by its ABN (when the file it was read from had one). Naming it also names any others saved
+ * without a name for that ABN, and the name is remembered for the next one.
+ */
+export function savePayslip(ctx: Ctx, p: Payslip, fileAbn?: string | null): { id: string; issues: string[]; linkedTransactionId: string | null; named: boolean; alsoNamed: number } {
   if (!isValidDate(p.payDate)) throw new UserError('Enter the pay date.');
   if (p.grossCents <= 0) throw new UserError('Enter gross pay.');
   const id = p.id || ctx.id();
   const linked = p.linkedTransactionId ?? payDeposit(ctx, p)?.id ?? null;
+  const abn = fileAbn ?? readUnnamedEmployer(ctx.db.scalar<string>('SELECT employer FROM payslips WHERE id = ?', [id]) ?? '')?.abn ?? readUnnamedEmployer(p.employer)?.abn ?? null;
+  const named = !!p.employer.trim() && !readUnnamedEmployer(p.employer);
+  const employer = named ? p.employer.trim() : unnamedEmployer(abn);
+  let alsoNamed = 0;
   ctx.db.tx(() => {
     ctx.db.run(`INSERT INTO payslips(id, employer, pay_date, period_start, period_end, gross_cents, allowances_cents, salary_sacrifice_cents, taxable_cents, payg_cents,
         employer_super_cents, deductions_cents, net_cents, transaction_id, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET employer=excluded.employer, pay_date=excluded.pay_date, period_start=excluded.period_start, period_end=excluded.period_end,
         gross_cents=excluded.gross_cents, allowances_cents=excluded.allowances_cents, salary_sacrifice_cents=excluded.salary_sacrifice_cents, taxable_cents=excluded.taxable_cents,
         payg_cents=excluded.payg_cents, employer_super_cents=excluded.employer_super_cents, deductions_cents=excluded.deductions_cents, net_cents=excluded.net_cents, transaction_id=excluded.transaction_id`,
-      [id, p.employer.trim(), p.payDate, p.periodStart ?? null, p.periodEnd ?? null, p.grossCents, p.allowancesCents, p.salarySacrificeCents, p.taxableCents ?? null, p.paygCents,
+      [id, employer, p.payDate, p.periodStart ?? null, p.periodEnd ?? null, p.grossCents, p.allowancesCents, p.salarySacrificeCents, p.taxableCents ?? null, p.paygCents,
         p.employerSuperCents, p.deductionsCents, p.netCents, linked, ctx.now()]);
     if (linked) {
       ctx.db.run('UPDATE transactions SET payslip_id = ?, income_type = COALESCE(income_type, ?) WHERE id = ?', [id, 'salary', linked]);
-      recordChange(ctx, 'transaction', linked, 'payslip', null, `${p.employer} payslip ${formatDate(p.payDate)}`, 'Linked to payslip (net pay matches)');
+      recordChange(ctx, 'transaction', linked, 'payslip', null, `${employer} payslip ${formatDate(p.payDate)}`, 'Linked to payslip (net pay matches)');
+    }
+    if (named && abn) {
+      setSecretValue(ctx, EMPLOYERS_KEY, { ...(getSecretValue<Record<string, string>>(ctx, EMPLOYERS_KEY) ?? {}), [abn]: employer });
+      alsoNamed = Number(ctx.db.scalar('SELECT COUNT(*) FROM payslips WHERE employer = ?', [unnamedEmployer(abn)]) ?? 0);
+      if (alsoNamed) ctx.db.run('UPDATE payslips SET employer = ? WHERE employer = ?', [employer, unnamedEmployer(abn)]);
     }
   });
   ctx.changed('payslips');
-  return { id, issues: payslipIssues({ ...p, id }), linkedTransactionId: linked };
+  return { id, issues: payslipIssues({ ...p, id }), linkedTransactionId: linked, named, alsoNamed };
 }
 
 export function deletePayslip(ctx: Ctx, id: string): void {

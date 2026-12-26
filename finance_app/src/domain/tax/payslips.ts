@@ -1,6 +1,7 @@
 import { readableEntityName } from '../abn';
 import { cleanDescription } from '../categorise/clean';
 import { ISODate, diffDays, fyRange, formatDate } from '../dates';
+import { formatAbn } from '../import/payslip';
 import { Cents, formatMoney } from '../money';
 
 /**
@@ -26,6 +27,17 @@ export interface Payslip {
   deductionsCents: Cents;
   netCents: Cents;
   linkedTransactionId?: string | null;
+}
+
+const NOT_NAMED = 'Employer not named';
+
+/** What a payslip saved without an employer's name is listed as, until it is given one. */
+export const unnamedEmployer = (abn?: string | null) => (abn ? `${NOT_NAMED} (ABN ${formatAbn(abn)})` : NOT_NAMED);
+
+/** For a payslip still without its employer's name: the ABN it was saved with, if any. Null once it has a name. */
+export function readUnnamedEmployer(employer: string): { abn: string | null } | null {
+  const m = employer.trim().match(/^Employer not named(?: \(ABN ([\d ]+)\))?$/);
+  return m ? { abn: m[1]?.replace(/ /g, '') ?? null } : null;
 }
 
 export function taxablePay(p: Payslip): Cents {
