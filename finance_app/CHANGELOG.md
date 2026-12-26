@@ -2,6 +2,12 @@
 
 Releases are on the [GitHub releases page](https://github.com/BearyNatural/claude/releases) (tags `finance_app-v<version>-build<n>`, marked as pre-releases while Geranium is at 0.x).
 
+## 0.11.1 — 26 December 2026
+
+- **Employer names filled in with no setup.** When a payslip's employer can't be read, Geranium finds the matching pay deposit in your bank transactions (same amount, within four days of the pay date) and fills in the name from there for you to check. Nothing is sent anywhere.
+- **Automatic ABN lookup can be set up on the payslip form.** Add the free key there and the name is looked up straight away. A looked-up name replaces the bank's shortened version, but never one you typed.
+- A payslip is no longer matched to a transfer between your own accounts, or to a bank transaction you rejected on import.
+
 ## 0.11.0 — 26 December 2026
 
 - **Employer names from the ABN on a payslip.** Some payslips show the employer's name only as a logo, which Geranium can't read. The payslip form now links straight to that ABN on the Australian Government's ABN Lookup site.

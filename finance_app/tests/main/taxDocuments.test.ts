@@ -6,8 +6,10 @@ import { parseEssStatement, isEssStatement } from '@domain/import/essStatement';
 import { parsePayslip } from '@domain/import/payslip';
 import { emptyTaxInput, estimateTax } from '@domain/tax/australia/estimator';
 import { readEssStatement, saveEssStatement, readPayslip, payslipSaved } from '@main/services/taxDocuments';
+import { employerFromDeposit } from '@domain/tax/payslips';
+import { guessPayee } from '@domain/categorise/clean';
 import { listTaxEntries, taxEstimate } from '@main/services/taxes';
-import { updateSettings } from '@main/services/core';
+import { saveAccount, updateSettings } from '@main/services/core';
 
 describe('employee share scheme statements', () => {
   it('reads labels D, E, F and C, the year and the employer — not the TFN', async () => {
@@ -116,5 +118,47 @@ describe('payslip PDFs', () => {
     const plain = await readPayslip(ctx, 'august.pdf', bytes);
     expect(plain.employer).toBe('Example Web Company Pty Ltd');
     expect(plain.warnings[0]).toMatch(/filled in from an earlier payslip/);
+  });
+
+  it('fills in the employer from the matching pay deposit when the payslip does not name it', async () => {
+    const ctx = await testCtx();
+    const bytes = await makePdf([payslipSideBySideYtd()]); // net $2,050.00 paid 30 July 2026
+    expect((await readPayslip(ctx, 'july.pdf', bytes)).depositEmployer).toBeNull();
+    const add = (accountType: string, date: string, description: string, status = 'posted') => {
+      const account = saveAccount(ctx, { name: `${accountType} ${description}`, type: accountType as never });
+      const id = ctx.id();
+      ctx.db.run(`INSERT INTO transactions(id, account_id, date, amount_cents, original_description, clean_description, status, created_at, updated_at) VALUES(?,?,?,205000,?,?,?,'x','x')`, [id, account, date, description, description, status]);
+      return id;
+    };
+    add('superannuation', '2026-07-30', 'SAMPLE SUPER FUND');
+    add('transaction', '2026-07-30', 'REJECTED COPY PTY LTD', 'rejected');
+    add('transaction', '2026-08-09', 'TOO LATE PTY LTD');
+    expect((await readPayslip(ctx, 'july.pdf', bytes)).depositEmployer).toBeNull();
+    const pay = add('transaction', '2026-07-31', 'Direct Credit 004512 EXAMPLE WEB COMP SALARY JUL26');
+    const read = await readPayslip(ctx, 'july.pdf', bytes);
+    expect(read.employer).toBeNull(); // still says the payslip itself didn't name the employer
+    expect(read.depositEmployer).toEqual({ name: 'Example Web Comp', date: '2026-07-31' });
+    // The payee guessed on import still has the pay words in it, so the description is used.
+    ctx.db.run('UPDATE transactions SET payee = ? WHERE id = ?', [guessPayee('Direct Credit 004512 EXAMPLE WEB COMP SALARY JUL26'), pay]);
+    expect((await readPayslip(ctx, 'july.pdf', bytes)).depositEmployer?.name).toBe('Example Web Comp');
+    // Moving the whole pay to savings is the same amount, but isn't the pay.
+    const moved = add('savings', '2026-07-30', 'TRANSFER FROM MY EVERYDAY');
+    ctx.db.run('UPDATE transactions SET is_transfer = 1 WHERE id = ?', [moved]);
+    expect((await readPayslip(ctx, 'july.pdf', bytes)).depositEmployer?.name).toBe('Example Web Comp');
+    // Nor is one that hasn't been marked as a transfer yet, once the pay is known to be salary.
+    ctx.db.run('UPDATE transactions SET is_transfer = 0 WHERE id = ?', [moved]);
+    ctx.db.run("UPDATE transactions SET income_type = 'salary' WHERE id = ?", [pay]);
+    expect((await readPayslip(ctx, 'july.pdf', bytes)).depositEmployer?.name).toBe('Example Web Comp');
+    // A payee the person has set is used as it is.
+    ctx.db.run('UPDATE transactions SET payee = ? WHERE id = ?', ['Example Web Company', pay]);
+    expect((await readPayslip(ctx, 'july.pdf', bytes)).depositEmployer?.name).toBe('Example Web Company');
+  });
+
+  it('finds the name in a pay deposit’s description', () => {
+    expect(employerFromDeposit('PAYROLL SAMPLE HEALTH PTY LTD 12345')).toBe('Sample Health Pty Ltd');
+    expect(employerFromDeposit('Sample Bakery Wages 30/07/2026')).toBe('Sample Bakery');
+    expect(employerFromDeposit('Pay/Salary: SAMPLE-JONES GROUP REF 88X1')).toBe('Sample-Jones Group');
+    expect(employerFromDeposit('DIRECT CREDIT SALARY 004512')).toBeNull();
+    expect(employerFromDeposit('Deposit')).toBeNull();
   });
 });

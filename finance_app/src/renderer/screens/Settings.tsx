@@ -6,7 +6,7 @@ import { useApp } from '../lib/app';
 import { Badge, Callout, Card, Checkbox, DataTable, DateField, ErrorText, Loading, NumberField, Page, SelectField, Tabs, TextField, useConfirm } from '../components/ui';
 import type { AppSettings, ReminderType } from '../../shared/types';
 import { formatDate } from '@domain/dates';
-import { ABN_KEY_PAGE } from '@domain/abn';
+import { AbnKeyForm } from '../components/abn';
 
 const REMINDER_LABEL: Record<ReminderType, string> = {
   bills: 'Bills due', termDeposits: 'Term deposits maturing', taxReview: 'Tax time (July–October)', insurance: 'Insurance renewals', goals: 'Monthly goal check-in',
@@ -202,8 +202,6 @@ function DocumentLearning({ s }: { s: AppSettings }) {
 function AbnLookup() {
   const { toast } = useApp();
   const q = useApi('abnLookup.status', undefined, []);
-  const [key, setKey] = useState('');
-  const save = useAction(async () => { await api('abnLookup.setKey', { key }); setKey(''); q.reload(); toast('Key saved. Employer names will be looked up when a payslip only gives an ABN.', 'success'); });
   const remove = useAction(async () => { await api('abnLookup.setKey', { key: null }); q.reload(); toast('Key removed. Geranium no longer looks up ABNs.', 'success'); });
   return (
     <Card title="Employer names from ABNs" sub="Optional — uses the Australian Government’s free ABN Lookup service">
@@ -212,13 +210,9 @@ function AbnLookup() {
         {q.data?.hasKey ? (
           <div className="row"><Badge kind="ok">On</Badge><button className="btn btn-sm" disabled={remove.pending} onClick={() => remove.run()}>Remove key</button></div>
         ) : (
-          <>
-            <p className="small">The key (called an <em>authentication GUID</em>) is free, and the Register emails it to you after you <a href={ABN_KEY_PAGE} target="_blank" rel="noreferrer">register for web services</a>.</p>
-            <TextField label="ABN Lookup key" value={key} onChange={setKey} placeholder="01234567-89ab-cdef-0123-456789abcdef" maxLength={100} />
-            <div className="row"><button className="btn btn-primary btn-sm" disabled={!key.trim() || save.pending} onClick={() => save.run()}>{save.pending ? 'Checking the key…' : 'Check and save'}</button></div>
-          </>
+          <AbnKeyForm onSaved={() => { q.reload(); toast('Key saved. Employer names will be looked up when a payslip only gives an ABN.', 'success'); }} />
         )}
-        <ErrorText error={save.error ?? remove.error} />
+        <ErrorText error={remove.error} />
       </div>
     </Card>
   );

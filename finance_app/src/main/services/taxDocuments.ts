@@ -6,7 +6,7 @@ import { ISODate } from '../../domain/dates';
 import { DocumentStore, addDocument, linkDocument } from './documents';
 import { applyLearning, docFromPages, FIELD_SPECS, learnFrom } from './learning';
 import type { Doc, Source } from '../../domain/learning/documentLearning';
-import { TaxEntryKind } from './taxes';
+import { TaxEntryKind, employerFromPayDeposit } from './taxes';
 
 /**
  * Tax documents read from PDFs: employee share scheme statements and payslips. Reading never
@@ -108,6 +108,8 @@ export type PayslipReadResult = PayslipRead & {
   fileName: string;
   /** How each field was found: a learned layout, the on-device model, or the built-in rules. */
   sources: Record<string, Source>;
+  /** When the employer couldn't be read: who paid the matching deposit in the bank transactions. */
+  depositEmployer: { name: string; date: ISODate } | null;
   /** Said when a learned layout was used. */
   learnedNote: string | null;
 };
@@ -153,6 +155,7 @@ export async function readPayslip(ctx: Ctx, fileName: string, bytes: Uint8Array)
   Object.assign(held.get(token)!, { abn: r.employerAbn, doc });
   return {
     ...r, token, fileName, sources: learned.sources,
+    depositEmployer: !r.employer && r.netCents !== null && r.payDate ? employerFromPayDeposit(ctx, r.netCents, r.payDate) : null,
     learnedNote: learned.layout ? `Read using the layout Geranium learned from your earlier ${learned.layout.name} payslip${learned.layout.documents === 1 ? '' : 's'} (${learned.layout.documents}).` : null,
   };
 }

@@ -1,3 +1,5 @@
+import { readableEntityName } from '../abn';
+import { cleanDescription } from '../categorise/clean';
 import { ISODate, diffDays, fyRange, formatDate } from '../dates';
 import { Cents, formatMoney } from '../money';
 
@@ -48,6 +50,16 @@ export function matchPayslipDeposit(p: Payslip, deposits: { id: string; date: IS
     .sort((a, b) => Math.abs(diffDays(p.payDate, a.date)) - Math.abs(diffDays(p.payDate, b.date)));
   if (!cands.length) return null;
   return { id: cands[0].id, exactDate: cands[0].date === p.payDate };
+}
+
+const PAY_WORDS = /^(SALARY|SALARIES|WAGES?|PAYROLL|PAYRUN|PAY|REF|REFERENCE|FORTNIGHTLY|MONTHLY|WEEKLY|(JAN|FEB|MAR|APR|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)|JANUARY|FEBRUARY|MARCH|APRIL|JUNE|JULY|AUGUST|SEPTEMBER|OCTOBER|NOVEMBER|DECEMBER)$/;
+const BANK_WORDS = new Set(['DIRECT', 'CREDIT', 'DEPOSIT', 'PAYMENT', 'TRANSFER', 'FROM', 'TO', 'BANK', 'ONLINE', 'INTERNET', 'EFT', 'NET', 'FAST', 'OSKO', 'NPP', 'PTY', 'LTD', 'LIMITED', 'THE', 'OF', 'AND', 'FOR', 'YOUR', 'STAFF', 'EMPLOYEE', 'EMPLOYER']);
+
+/** Who paid, from a pay deposit's bank description: pay words, dates and references removed. Null if no name is left. */
+export function employerFromDeposit(description: string): string | null {
+  const words = cleanDescription(description).split(/[\s/:;,*|]+|\s-\s/).map((w) => w.replace(/^[-.]+|[-.]+$/g, '')).filter((w) => w && !/\d/.test(w) && !PAY_WORDS.test(w.toUpperCase()));
+  if (!words.some((w) => /[a-z]{2}/i.test(w) && !BANK_WORDS.has(w.toUpperCase()))) return null;
+  return readableEntityName(words.join(' ')).slice(0, 100);
 }
 
 export interface PayslipTotals {

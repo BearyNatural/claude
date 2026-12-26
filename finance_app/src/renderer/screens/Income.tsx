@@ -4,9 +4,10 @@ import { useApp } from '../lib/app';
 import { Badge, Callout, Card, Checkbox, DataTable, DateField, DateText, Dialog, ErrorText, Icon, Loading, Money, MoneyField, Page, Stat, TextField, useConfirm } from '../components/ui';
 import { FySelect, todayLocal } from '../components/pickers';
 import { INCOME_TYPE_LABEL } from '@domain/categorise/categories';
-import { financialYearOf, fyRange, fyDisplay, previousFy } from '@domain/dates';
+import { financialYearOf, formatDate, fyRange, fyDisplay, previousFy } from '@domain/dates';
 import { formatMoney } from '@domain/money';
 import { abnPage } from '@domain/abn';
+import { AbnKeyForm } from '../components/abn';
 import { formatAbn } from '@domain/import/payslip';
 import type { ApiOutput } from '../../main/api';
 
@@ -14,35 +15,52 @@ type Slip = ApiOutput<'payslips.list'>[number];
 type SlipRead = NonNullable<ApiOutput<'payslips.readFile'>>;
 
 /**
- * For a payslip whose employer is only identified by an ABN: the registered name, looked up
- * straight away when the person has saved a lookup key, or the official page to check it on.
+ * For a payslip whose employer's name couldn't be read: the registered name for its ABN, looked up
+ * straight away when the person has saved a lookup key; otherwise the name on the matching pay
+ * deposit (already filled in), and the official page to check the ABN on.
  */
-function EmployerFromAbn({ abn, employer, onName }: { abn: string; employer: string; onName: (name: string, replace: boolean) => void }) {
+function EmployerNotRead({ abn, deposit, employer, onName }: { abn: string | null; deposit: SlipRead['depositEmployer']; employer: string; onName: (name: string, replace: boolean) => void }) {
   const status = useApi('abnLookup.status', undefined, []);
   const [found, setFound] = useState<string | null>(null);
-  const lookup = useAction(async () => { const r = await api('payslips.lookupEmployer', { abn }); setFound(r.name); onName(r.name, false); });
+  const [setUp, setSetUp] = useState(false);
+  const lookup = useAction(async () => { const r = await api('payslips.lookupEmployer', { abn: abn! }); setFound(r.name); onName(r.name, false); });
   const started = useRef(false);
-  const hasKey = status.data?.hasKey ?? false;
+  const hasKey = !!abn && !!status.data?.hasKey;
   useEffect(() => {
     if (!hasKey || started.current) return;
     started.current = true;
     void lookup.run();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasKey]);
-  const page = <a href={abnPage(abn)} target="_blank" rel="noreferrer">Open this ABN on ABN Lookup</a>;
   if (found) {
     return (
       <Callout kind="ok">
-        ABN {formatAbn(abn)} is registered to <strong>{found}</strong>, according to the Australian Business Register. You can change the name before saving; Geranium will remember it for this employer’s next payslip.
+        ABN {formatAbn(abn!)} is registered to <strong>{found}</strong>, according to the Australian Business Register. You can change the name before saving; Geranium will remember it for this employer’s next payslip.
         {employer.trim() !== found && <> <button className="btn btn-sm" onClick={() => onName(found, true)}>Use this name</button></>}
       </Callout>
     );
   }
+  const remembers = abn ? ' Geranium will remember it for this employer’s next payslip.' : '';
   return (
-    <Callout kind="warn">
-      The employer’s name isn’t in this payslip’s text (it may be part of a logo), but its ABN is: {formatAbn(abn)}.{' '}
-      {lookup.pending ? 'Looking it up…' : <>Type the name in — Geranium will remember it for this employer’s next payslip. {page}{hasKey ? <> · <button className="btn btn-sm" onClick={() => lookup.run()}>Look it up again</button></> : <>, or add a free key in Settings › Imports &amp; learning to have names filled in.</>}</>}
-      <ErrorText error={lookup.error} />
+    <Callout kind={deposit ? 'info' : 'warn'}>
+      <div className="stack">
+        <div>
+          The employer’s name isn’t in this payslip’s text (it may be part of a logo).{' '}
+          {deposit
+            ? <><strong>{deposit.name}</strong> comes from the matching pay deposit on {formatDate(deposit.date)} in your bank transactions. Banks often shorten names, so correct it if you need to.{remembers}</>
+            : <>Type it in.{remembers}</>}
+        </div>
+        {abn && (
+          <div className="row">
+            <span>ABN {formatAbn(abn)}{lookup.pending && ' — looking it up…'}</span>
+            <a href={abnPage(abn)} target="_blank" rel="noreferrer">See who it belongs to</a>
+            {hasKey && !lookup.pending && <button className="btn btn-sm" onClick={() => lookup.run()}>Look it up again</button>}
+            {status.data && !hasKey && !setUp && <button className="btn btn-sm" onClick={() => setSetUp(true)}>Set up automatic lookup</button>}
+          </div>
+        )}
+        {setUp && !hasKey && <AbnKeyForm onSaved={() => status.reload()} />}
+        <ErrorText error={lookup.error} />
+      </div>
     </Callout>
   );
 }
@@ -50,14 +68,14 @@ function EmployerFromAbn({ abn, employer, onName }: { abn: string; employer: str
 function PayslipForm({ initial, read, onClose }: { initial?: Slip; read?: SlipRead; onClose: () => void }) {
   const { toast } = useApp();
   const [p, setP] = useState({
-    id: initial?.id ?? '', employer: initial?.employer ?? read?.employer ?? '', payDate: initial?.payDate ?? read?.payDate ?? todayLocal(),
+    id: initial?.id ?? '', employer: initial?.employer ?? read?.employer ?? read?.depositEmployer?.name ?? '', payDate: initial?.payDate ?? read?.payDate ?? todayLocal(),
     periodStart: initial?.periodStart ?? read?.periodStart ?? null, periodEnd: initial?.periodEnd ?? read?.periodEnd ?? null,
     grossCents: initial?.grossCents ?? read?.grossCents ?? 0, allowancesCents: initial?.allowancesCents ?? read?.allowancesCents ?? 0, salarySacrificeCents: initial?.salarySacrificeCents ?? read?.salarySacrificeCents ?? 0,
     taxableCents: initial?.taxableCents ?? null, paygCents: initial?.paygCents ?? read?.paygCents ?? 0, employerSuperCents: initial?.employerSuperCents ?? read?.employerSuperCents ?? 0,
     deductionsCents: initial?.deductionsCents ?? read?.deductionsCents ?? 0, netCents: initial?.netCents ?? read?.netCents ?? 0, linkedTransactionId: initial?.linkedTransactionId ?? null,
   });
   const [keepFile, setKeepFile] = useState(true);
-  const abnOnly = read && !read.employer ? read.employerAbn : null;
+  const notRead = !!read && !read.employer;
   // Where an imported figure came from, when it wasn't the built-in rules.
   const from = (k: string) => (read?.sources[k] === 'layout' ? 'From your learned layout' : read?.sources[k] === 'model' ? 'Suggested by your model — please check' : undefined);
   const expectedNet = p.grossCents - p.salarySacrificeCents - p.paygCents - p.deductionsCents;
@@ -73,12 +91,13 @@ function PayslipForm({ initial, read, onClose }: { initial?: Slip; read?: SlipRe
           <>
             <p className="small muted">Read from {read.fileName}{read.found.length ? ` — found ${read.found.join(', ')}` : ''}. Check every figure against the payslip before saving; payslips are laid out differently by every employer. Your corrections teach Geranium this layout.</p>
             {read.learnedNote && <Callout kind="neutral">{read.learnedNote}</Callout>}
-            {abnOnly && <EmployerFromAbn abn={abnOnly} employer={p.employer} onName={(name, replace) => setP((x) => (replace || !x.employer.trim() ? { ...x, employer: name } : x))} />}
-            {read.warnings.filter((w) => !abnOnly || !w.startsWith('The employer\'s name')).map((w) => <Callout key={w} kind="warn">{w}</Callout>)}
+            {/* A looked-up name replaces an empty field or the bank's version, never a name the person typed. */}
+            {notRead && <EmployerNotRead abn={read.employerAbn} deposit={read.depositEmployer} employer={p.employer} onName={(name, replace) => setP((x) => (replace || !x.employer.trim() || x.employer === read.depositEmployer?.name ? { ...x, employer: name } : x))} />}
+            {read.warnings.filter((w) => !notRead || !w.startsWith('The employer\'s name')).map((w) => <Callout key={w} kind="warn">{w}</Callout>)}
           </>
         )}
         <div className="form-grid">
-          <TextField label="Employer" value={p.employer} onChange={(v) => setP({ ...p, employer: v })} hint={from('employer')} />
+          <TextField label="Employer" value={p.employer} onChange={(v) => setP({ ...p, employer: v })} hint={from('employer') ?? (notRead && read.depositEmployer && p.employer === read.depositEmployer.name ? 'From your bank deposit — please check' : undefined)} />
           <DateField label="Pay date" value={p.payDate} onChange={(v) => v && setP({ ...p, payDate: v })} hint={from('payDate')} />
           <DateField label="Period start" value={p.periodStart} onChange={(v) => setP({ ...p, periodStart: v })} hint={from('periodStart')} />
           <DateField label="Period end" value={p.periodEnd} onChange={(v) => setP({ ...p, periodEnd: v })} hint={from('periodEnd')} />

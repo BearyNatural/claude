@@ -1,9 +1,10 @@
 import { SUPER_CATEGORY_ENTRY_KIND } from '../../domain/categorise/superannuation';
 import { DEDUCTION_LABELS } from '../../domain/categorise/categories';
+import { guessPayee } from '../../domain/categorise/clean';
 import { Ctx, NOT_IN_SUPER, UserError, bool, getSettings, num, str, listAccounts, recordChange } from './core';
 import { ISODate, financialYearOf, fyRange, fyDisplay, formatDate, addDays, diffDays, isValidDate } from '../../domain/dates';
 import { Cents, formatMoney, parseMoney, roundCents } from '../../domain/money';
-import { Payslip, matchPayslipDeposit, payslipIssues, payslipTotals } from '../../domain/tax/payslips';
+import { Payslip, employerFromDeposit, matchPayslipDeposit, payslipIssues, payslipTotals } from '../../domain/tax/payslips';
 import { TaxInput, emptyTaxInput, estimateTax } from '../../domain/tax/australia/estimator';
 import { rulesFor, SUPPORTED_YEARS } from '../../domain/tax/australia/rules';
 import { basQuarters, basSummary, gstIncluded, gstTurnoverNote, GstTx } from '../../domain/tax/gst';
@@ -31,17 +32,33 @@ export function listPayslips(ctx: Ctx, fy?: string) {
   return rows.map(payslipFromRow).map((p) => ({ ...p, issues: payslipIssues(p) }));
 }
 
+/**
+ * The bank deposit of a payslip's net pay: the same amount within four days of the pay date, not
+ * already linked, and not a transfer between the person's own accounts. Salary deposits come first.
+ */
+function payDeposit(ctx: Ctx, p: Pick<Payslip, 'netCents' | 'payDate'>) {
+  const deposits = ctx.db.all(`SELECT id, date, amount_cents, original_description, payee, (income_type IN ('salary', 'wages') OR category_id = 'income.salary') AS is_pay FROM transactions WHERE amount_cents = ? AND date BETWEEN ? AND ? AND payslip_id IS NULL AND is_transfer = 0 AND status <> 'rejected' AND ${NOT_IN_SUPER}`, [p.netCents, addDays(p.payDate, -4), addDays(p.payDate, 4)])
+    .map((t) => ({ id: String(t.id), date: String(t.date), amountCents: Number(t.amount_cents), description: String(t.original_description), payee: str(t.payee), isPay: bool(t.is_pay) }));
+  const pay = deposits.filter((d) => d.isPay);
+  const match = matchPayslipDeposit(p as Payslip, pay.length ? pay : deposits);
+  return match ? deposits.find((d) => d.id === match.id)! : null;
+}
+
+/** Who paid a payslip whose employer couldn't be read, going by its deposit in the bank transactions. */
+export function employerFromPayDeposit(ctx: Ctx, netCents: number, payDate: ISODate): { name: string; date: ISODate } | null {
+  const d = netCents > 0 ? payDeposit(ctx, { netCents, payDate }) : null;
+  // Transactions get a guessed payee on import ("Example Co Salary"); only one set by a person or a rule beats the description.
+  const chosen = d?.payee && d.payee !== guessPayee(d.description) ? employerFromDeposit(d.payee) : null;
+  const name = d ? chosen ?? employerFromDeposit(d.description) : null;
+  return d && name ? { name, date: d.date } : null;
+}
+
 export function savePayslip(ctx: Ctx, p: Payslip): { id: string; issues: string[]; linkedTransactionId: string | null } {
   if (!p.employer.trim()) throw new UserError('Enter the employer.');
   if (!isValidDate(p.payDate)) throw new UserError('Enter the pay date.');
   if (p.grossCents <= 0) throw new UserError('Enter gross pay.');
   const id = p.id || ctx.id();
-  let linked = p.linkedTransactionId ?? null;
-  if (!linked) {
-    const deposits = ctx.db.all(`SELECT id, date, amount_cents, original_description FROM transactions WHERE amount_cents = ? AND date BETWEEN ? AND ? AND payslip_id IS NULL AND ${NOT_IN_SUPER}`, [p.netCents, addDays(p.payDate, -4), addDays(p.payDate, 4)])
-      .map((t) => ({ id: String(t.id), date: String(t.date), amountCents: Number(t.amount_cents), description: String(t.original_description) }));
-    linked = matchPayslipDeposit(p, deposits)?.id ?? null;
-  }
+  const linked = p.linkedTransactionId ?? payDeposit(ctx, p)?.id ?? null;
   ctx.db.tx(() => {
     ctx.db.run(`INSERT INTO payslips(id, employer, pay_date, period_start, period_end, gross_cents, allowances_cents, salary_sacrifice_cents, taxable_cents, payg_cents,
         employer_super_cents, deductions_cents, net_cents, transaction_id, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
