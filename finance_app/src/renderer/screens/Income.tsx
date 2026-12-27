@@ -86,7 +86,7 @@ function PayslipForm({ initial, read, onClose }: { initial?: Slip; read?: SlipRe
     const r = await api('payslips.save', { ...p, ...(read ? { sourceToken: read.token, keepFile } : {}) });
     toast([
       r.linkedTransactionId ? 'Payslip saved and linked to the matching pay deposit.' : 'Payslip saved. No matching deposit was found yet.',
-      !r.named ? 'Open it from the list to add the employer’s name.' : r.alsoNamed ? `The name was also added to ${r.alsoNamed === 1 ? 'another payslip' : `${r.alsoNamed} other payslips`} with the same ABN.` : '',
+      !r.named ? 'Open it from the list to add the employer’s name.' : r.alsoNamed ? `The name was also added to ${r.alsoNamed === 1 ? 'another payslip' : `${r.alsoNamed} other payslips`} with the same ABN.` : r.renamed ? 'Geranium will use this name for this employer’s next payslip.' : '',
     ].filter(Boolean).join(' '), 'success');
     onClose();
   });

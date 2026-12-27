@@ -121,6 +121,15 @@ export function learnFrom(ctx: Ctx, kind: LearnKind, doc: Doc, confirmed: Record
   ctx.changed('learning');
 }
 
+/** Use a corrected employer's name in the payslip layouts that were learned with the old one. */
+export function renameLearnedEmployer(ctx: Ctx, from: string, to: string): void {
+  for (const r of ctx.db.all("SELECT id, name, fields FROM learned_layouts WHERE kind = 'payslip'")) {
+    const fields = json<Record<string, { constant?: string }>>(r.fields, {});
+    if (fields.employer?.constant !== from) continue;
+    ctx.db.run('UPDATE learned_layouts SET name = ?, fields = ? WHERE id = ?', [r.name === from ? to : String(r.name), JSON.stringify({ ...fields, employer: { constant: to } }), String(r.id)]);
+  }
+}
+
 function retrain(ctx: Ctx, kind: LearnKind): void {
   const docs = ctx.db.all('SELECT examples FROM learning_examples WHERE kind = ? ORDER BY created_at DESC LIMIT ?', [kind, MAX_TRAINING_DOCUMENTS]);
   if (!docs.length) { ctx.db.run('DELETE FROM learning_models WHERE kind = ?', [kind]); return; }

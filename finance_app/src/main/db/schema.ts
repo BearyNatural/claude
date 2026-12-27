@@ -239,6 +239,17 @@ const V7 = `
 ALTER TABLE goals ADD COLUMN parts TEXT;
 `;
 
+/**
+ * Payslips keep the ABN they were read with, so correcting the employer's name can update the name
+ * remembered for it. Payslips saved before are matched to it by the remembered name.
+ */
+function v8(db: AppDatabase): void {
+  db.exec('ALTER TABLE payslips ADD COLUMN employer_abn TEXT;');
+  let names: unknown = null;
+  try { names = JSON.parse(db.scalar<string>("SELECT value FROM meta WHERE key = 'private.payslipEmployersByAbn'") ?? 'null'); } catch { /* nothing usable was remembered */ }
+  for (const [abn, name] of Object.entries((names ?? {}) as Record<string, unknown>)) db.run('UPDATE payslips SET employer_abn = ? WHERE employer = ?', [abn, String(name)]);
+}
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, description: 'Initial schema', up: (db) => db.exec(V1) },
   { version: 2, description: 'Learning from your documents', up: (db) => db.exec(V2) },
@@ -247,6 +258,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 5, description: 'Share trades imported from a broker', up: (db) => db.exec(V5) },
   { version: 6, description: 'Goal projections: range of returns, contribution increases, inflation and income', up: (db) => db.exec(V6) },
   { version: 7, description: 'Goals made of parts', up: (db) => db.exec(V7) },
+  { version: 8, description: 'Payslips keep the employer’s ABN', up: v8 },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

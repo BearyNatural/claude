@@ -8,6 +8,8 @@ import { emptyTaxInput, estimateTax } from '@domain/tax/australia/estimator';
 import { readEssStatement, saveEssStatement, readPayslip, payslipAbn, payslipSaved } from '@main/services/taxDocuments';
 import { employerFromDeposit, unnamedEmployer } from '@domain/tax/payslips';
 import { guessPayee } from '@domain/categorise/clean';
+import { AppDatabase } from '@main/db/database';
+import { MIGRATIONS, migrate } from '@main/db/schema';
 import { listPayslips, listTaxEntries, savePayslip, taxEstimate } from '@main/services/taxes';
 import { saveAccount, updateSettings } from '@main/services/core';
 
@@ -151,6 +153,44 @@ describe('payslip PDFs', () => {
     expect(savePayslip(ctx, { ...slip, id: july.id, employer: 'Example Web Company' })).toMatchObject({ named: true, alsoNamed: 1 });
     expect(names()).toEqual(['Example Web Company', 'Example Web Company', 'Employer not named', 'Sample Bakery']);
     expect((await readPayslip(ctx, 'next.pdf', bytes)).employer).toBe('Example Web Company');
+  });
+
+  it('remembers a name corrected on a saved payslip, for that employer only', async () => {
+    const ctx = await testCtx();
+    const bytes = await makePdf([payslipSideBySideYtd()]);
+    const slip = { id: '', employer: 'Example Web Comp', payDate: '2026-07-30', grossCents: 250000, allowancesCents: 0, salarySacrificeCents: 0, paygCents: 45000, employerSuperCents: 28750, deductionsCents: 0, netCents: 205000 };
+    const import1 = async (payDate: string) => {
+      const read = await readPayslip(ctx, 'slip.pdf', bytes);
+      const r = savePayslip(ctx, { ...slip, payDate }, payslipAbn(read.token));
+      payslipSaved(ctx, null, read.token, r.id, { ...slip, payDate }, false);
+      return r.id;
+    };
+    const next = async () => (await readPayslip(ctx, 'next.pdf', bytes)).employer;
+    const july = await import1('2026-07-30');
+    const august = await import1('2026-08-30');
+    expect(await next()).toBe('Example Web Comp');
+    // A payslip typed in by hand has no ABN, so correcting it says nothing about this employer.
+    const typed = savePayslip(ctx, { ...slip, payDate: '2026-06-30' });
+    expect(savePayslip(ctx, { ...slip, id: typed.id, payDate: '2026-06-30', employer: 'Sample Bakery' }).renamed).toBe(false);
+    expect(await next()).toBe('Example Web Comp');
+
+    expect(savePayslip(ctx, { ...slip, id: july, employer: 'Example Web Company Pty Ltd' })).toMatchObject({ renamed: true, alsoNamed: 0 });
+    expect(await next()).toBe('Example Web Company Pty Ltd');
+    // Another change to a payslip that still has the old name doesn't bring it back.
+    expect(savePayslip(ctx, { ...slip, id: august, payDate: '2026-08-30', employerSuperCents: 28751 }).renamed).toBe(false);
+    expect(await next()).toBe('Example Web Company Pty Ltd');
+    updateSettings(ctx, { documentLearning: { layouts: false, model: false } });
+    expect(await next()).toBe('Example Web Company Pty Ltd'); // remembered for the ABN as well as in the layout
+  });
+
+  it('works out the ABN of payslips saved by an earlier version', async () => {
+    const db = await AppDatabase.openMemory();
+    for (const m of MIGRATIONS.filter((x) => x.version <= 7)) m.up(db);
+    db.run("INSERT INTO meta(key, value) VALUES('schema_version', '7') ON CONFLICT(key) DO UPDATE SET value = '7'");
+    db.run("INSERT INTO meta(key, value) VALUES('private.payslipEmployersByAbn', ?)", [JSON.stringify({ '51824753556': 'Example Web Comp' })]);
+    for (const [id, name] of [['a', 'Example Web Comp'], ['b', 'Sample Bakery']]) db.run("INSERT INTO payslips(id, employer, pay_date, gross_cents, net_cents, created_at) VALUES(?, ?, '2026-07-30', 1, 1, 'x')", [id, name]);
+    migrate(db);
+    expect(db.all('SELECT id, employer_abn FROM payslips ORDER BY id')).toEqual([{ id: 'a', employer_abn: '51824753556' }, { id: 'b', employer_abn: null }]);
   });
 
   it('fills in the employer from the matching pay deposit when the payslip does not name it', async () => {

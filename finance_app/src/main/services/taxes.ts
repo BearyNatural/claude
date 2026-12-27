@@ -10,6 +10,7 @@ import { rulesFor, SUPPORTED_YEARS } from '../../domain/tax/australia/rules';
 import { basQuarters, basSummary, gstIncluded, gstTurnoverNote, GstTx } from '../../domain/tax/gst';
 import { capitalGains } from '../../domain/tax/cgt';
 import { Dividend, Security, Trade, Valuation, dividendTotals, holdings, parcelsAndDisposals, SecurityKind } from '../../domain/investments';
+import { renameLearnedEmployer } from './learning';
 import { tradePayments } from './tradeLinks';
 import { SuperEntry, SuperEntryKind, projectSuper, superBalanceHistory, superYearSummary, SuperProjectionInput } from '../../domain/superannuation';
 import { readDelimited } from '../../domain/import/csv';
@@ -61,37 +62,42 @@ export const rememberedEmployer = (ctx: Ctx, abn: string): string | undefined =>
 /**
  * Save a payslip. The employer's name can be left blank and added later: until then the payslip is
  * listed by its ABN (when the file it was read from had one). Naming it also names any others saved
- * without a name for that ABN, and the name is remembered for the next one.
+ * without a name for that ABN, and the name is remembered for the next one. So is a name corrected later.
  */
-export function savePayslip(ctx: Ctx, p: Payslip, fileAbn?: string | null): { id: string; issues: string[]; linkedTransactionId: string | null; named: boolean; alsoNamed: number } {
+export function savePayslip(ctx: Ctx, p: Payslip, fileAbn?: string | null): { id: string; issues: string[]; linkedTransactionId: string | null; named: boolean; alsoNamed: number; renamed: boolean } {
   if (!isValidDate(p.payDate)) throw new UserError('Enter the pay date.');
   if (p.grossCents <= 0) throw new UserError('Enter gross pay.');
   const id = p.id || ctx.id();
   const linked = p.linkedTransactionId ?? payDeposit(ctx, p)?.id ?? null;
-  const abn = fileAbn ?? readUnnamedEmployer(ctx.db.scalar<string>('SELECT employer FROM payslips WHERE id = ?', [id]) ?? '')?.abn ?? readUnnamedEmployer(p.employer)?.abn ?? null;
+  const before = ctx.db.get('SELECT employer, employer_abn FROM payslips WHERE id = ?', [id]);
+  const abn = fileAbn ?? str(before?.employer_abn) ?? readUnnamedEmployer(p.employer)?.abn ?? null;
   const named = !!p.employer.trim() && !readUnnamedEmployer(p.employer);
   const employer = named ? p.employer.trim() : unnamedEmployer(abn);
+  // Saving other changes to an older payslip must not bring back a name that has been corrected since.
+  const oldName = before && !readUnnamedEmployer(String(before.employer)) ? String(before.employer) : null;
+  const renamed = named && !!abn && !!oldName && oldName !== employer;
   let alsoNamed = 0;
   ctx.db.tx(() => {
     ctx.db.run(`INSERT INTO payslips(id, employer, pay_date, period_start, period_end, gross_cents, allowances_cents, salary_sacrifice_cents, taxable_cents, payg_cents,
-        employer_super_cents, deductions_cents, net_cents, transaction_id, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-      ON CONFLICT(id) DO UPDATE SET employer=excluded.employer, pay_date=excluded.pay_date, period_start=excluded.period_start, period_end=excluded.period_end,
+        employer_super_cents, deductions_cents, net_cents, transaction_id, created_at, employer_abn) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET employer=excluded.employer, employer_abn=excluded.employer_abn, pay_date=excluded.pay_date, period_start=excluded.period_start, period_end=excluded.period_end,
         gross_cents=excluded.gross_cents, allowances_cents=excluded.allowances_cents, salary_sacrifice_cents=excluded.salary_sacrifice_cents, taxable_cents=excluded.taxable_cents,
         payg_cents=excluded.payg_cents, employer_super_cents=excluded.employer_super_cents, deductions_cents=excluded.deductions_cents, net_cents=excluded.net_cents, transaction_id=excluded.transaction_id`,
       [id, employer, p.payDate, p.periodStart ?? null, p.periodEnd ?? null, p.grossCents, p.allowancesCents, p.salarySacrificeCents, p.taxableCents ?? null, p.paygCents,
-        p.employerSuperCents, p.deductionsCents, p.netCents, linked, ctx.now()]);
+        p.employerSuperCents, p.deductionsCents, p.netCents, linked, ctx.now(), abn]);
     if (linked) {
       ctx.db.run('UPDATE transactions SET payslip_id = ?, income_type = COALESCE(income_type, ?) WHERE id = ?', [id, 'salary', linked]);
       recordChange(ctx, 'transaction', linked, 'payslip', null, `${employer} payslip ${formatDate(p.payDate)}`, 'Linked to payslip (net pay matches)');
     }
-    if (named && abn) {
+    if (named && abn && employer !== oldName) {
       setSecretValue(ctx, EMPLOYERS_KEY, { ...(getSecretValue<Record<string, string>>(ctx, EMPLOYERS_KEY) ?? {}), [abn]: employer });
       alsoNamed = Number(ctx.db.scalar('SELECT COUNT(*) FROM payslips WHERE employer = ?', [unnamedEmployer(abn)]) ?? 0);
       if (alsoNamed) ctx.db.run('UPDATE payslips SET employer = ? WHERE employer = ?', [employer, unnamedEmployer(abn)]);
+      if (renamed) renameLearnedEmployer(ctx, oldName!, employer);
     }
   });
   ctx.changed('payslips');
-  return { id, issues: payslipIssues({ ...p, id }), linkedTransactionId: linked, named, alsoNamed };
+  return { id, issues: payslipIssues({ ...p, id }), linkedTransactionId: linked, named, alsoNamed, renamed };
 }
 
 export function deletePayslip(ctx: Ctx, id: string): void {

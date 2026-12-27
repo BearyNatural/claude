@@ -2,7 +2,7 @@
 
 Releases are on the [GitHub releases page](https://github.com/BearyNatural/claude/releases) (tags `finance_app-v<version>-build<n>`, marked as pre-releases while Geranium is at 0.x).
 
-## 0.12.0 — not released yet
+## 0.12.0 — 27 December 2026
 
 - **Break a savings goal into parts.** Add the things a target will pay for, each with a cost and, if you like, a date. Every part counts towards the one target, before and after you have paid for it. The goal shows when you could afford each part under all three returns, whether that is in time, and how much you would be short.
 - **Choose whether money taken out will be paid back.** "No" makes it a part of the target. "Yes" keeps it on top of the target, as before. Withdrawals you have already entered stay as they are until you choose **Count towards the target**.
@@ -11,6 +11,7 @@ Releases are on the [GitHub releases page](https://github.com/BearyNatural/claud
 - Another goal that uses the same savings can be made a part of this one with a click.
 - The cash-flow forecast takes each dated part out on the day the goal expects to pay for it. Spreadsheet and CSV exports list the parts.
 - **A payslip can be saved without the employer's name.** Leave it blank and the payslip is listed as "Employer not named" with its ABN. Open it from the list to add the name later. Naming one payslip also names any others waiting with the same ABN, and the name is filled in on that employer's next payslip.
+- **Correcting an employer's name on a saved payslip** also corrects the name used for that employer's next payslip. Before, only a correction made while importing was remembered.
 - **Error messages in plain words.** Every form now says which box needs attention and what it needs, such as "Enter the gross pay. It must be more than $0.", instead of a technical message. If several boxes need fixing, up to three are listed at once.
 
 ## 0.11.1 — 26 December 2026
