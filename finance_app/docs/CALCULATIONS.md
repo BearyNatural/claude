@@ -91,6 +91,15 @@ A day-by-day projection from today, for up to 50 years:
 - The **maturity timeline** lists deposits by maturity date with the total available by each date. Nothing is suggested.
 - A deposit can be linked to its *Term deposit* account. The account's latest balance and that balance's date are offered as the principal and start date, so interest is worked out from a known figure. Net worth uses the account's balance only; the forecast uses the deposit's principal and maturity date only, so nothing is counted twice.
 
+### Comparing term deposit offers (calculator)
+
+- Every option is measured from the start date to the day the **longest offer ends**. Keeping the money in savings (or a home loan offset account) is always one of the options.
+- Interest that is paid out, and money from a deposit that has ended, goes to the savings or offset account. Interest there is worked out daily (balance × rate × days ÷ 365) and added on the first of each month and on the last day. With *Take the same deposit again*, a shorter deposit is repeated at the same rate for as long as a full term fits, and only then goes to savings.
+- **After tax** = interest − interest × the tax rate, assuming the tax is paid from other money. Home loan interest saved by an offset account is not taxed. The suggested rate is the higher of this and last financial year's estimated top rate with the Medicare levy, because a part-year estimate can be too low.
+- **Return a year** = (1 + interest ÷ amount)^(365 ÷ days) − 1, over the whole comparison.
+- **Order:** by interest after tax. The rate that would change the order is the lowest savings (or home loan) rate, to two decimals, at which that option earns at least as much as every other. For a deposit the rate changes on the day it ends; for money left in savings it applies throughout. The new rate is used for every option, because any of them could have money in savings by then. Nothing is shown when no rate from 0% to 30% would decide it.
+- Early withdrawal, fees and changes in the savings rate are not included. No deposit is suggested.
+
 ## Savings goals and calculators
 
 - **Compound growth:** the equivalent rate per contribution period for a nominal annual rate compounded *m* times a year, with contributions *k* times a year, is (1 + r/m)^(m/k) − 1. Contributions can be at the start or end of each period and can increase by a percentage each year. Results separate money contributed from estimated growth.

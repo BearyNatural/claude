@@ -69,7 +69,7 @@ function TdForm({ initial, account, onClose }: { initial?: Td; account?: Account
 
 export function TermDeposits() {
   const q = useApi('termDeposits.list', undefined, []);
-  const { params } = useApp();
+  const { params, navigate } = useApp();
   const [edit, setEdit] = useState<{ deposit?: Td; account?: AccountDTO } | null>(null);
   const [arrived, setArrived] = useState(false);
   const confirm = useConfirm();
@@ -87,7 +87,7 @@ export function TermDeposits() {
   const next = active.find((d) => d.daysToMaturity >= 0);
   const waiting = q.data.accountsNeedingDetails;
   return (
-    <Page title="Term deposits" intro="Expected interest and maturity dates for your term deposits, based on the rates you enter. No deposit is suggested." actions={<button className="btn btn-primary" onClick={() => setEdit({})}>Add term deposit</button>}>
+    <Page title="Term deposits" intro="Expected interest and maturity dates for your term deposits, based on the rates you enter. No deposit is suggested." actions={<><button className="btn" onClick={() => navigate('calculators', { tab: 'term-deposit' })}>Compare offers</button><button className="btn btn-primary" onClick={() => setEdit({})}>Add term deposit</button></>}>
       {waiting.length > 0 && (
         <Card title="Add the rate and maturity date" sub="These are your term deposit accounts. With a rate and maturity date, Geranium can show the expected interest, put them on the timeline and remind you before they mature.">
           <DataTable rows={waiting} rowKey={(a) => a.id} onRowClick={(a) => setEdit({ account: a })} columns={[

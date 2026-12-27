@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
+import { useApp } from '../lib/app';
 import { api, useAction } from '../lib/api';
 import { Callout, Card, DataTable, DateText, ErrorText, Explain, Money, MoneyField, NumberField, Page, SelectField, Stat, Tabs } from '../components/ui';
 import { ColumnChart } from '../components/charts';
 import { todayLocal } from '../components/pickers';
 import { FREQUENCY_LABEL, Frequency } from '@domain/periods';
+import { TermDepositCalc } from './TermDepositCalc';
 import type { ApiOutput } from '../../main/api';
 
 const FREQS: Frequency[] = ['weekly', 'fortnightly', 'monthly', 'quarterly', 'annually'];
@@ -137,11 +139,13 @@ function SuperCalc() {
 }
 
 export function Calculators() {
-  const [tab, setTab] = useState<'compound' | 'loan' | 'super'>('compound');
+  const { params } = useApp();
+  const [tab, setTab] = useState<'compound' | 'term-deposit' | 'loan' | 'super'>(params.tab === 'term-deposit' ? 'term-deposit' : 'compound');
   return (
     <Page title="Calculators" intro="Quick what-if arithmetic. Nothing here is saved or changes your records.">
-      <Tabs label="Calculator" value={tab} onChange={setTab} tabs={[{ value: 'compound', label: 'Compound growth' }, { value: 'loan', label: 'Loan repayments' }, { value: 'super', label: 'Super projection' }]} />
+      <Tabs label="Calculator" value={tab} onChange={setTab} tabs={[{ value: 'compound', label: 'Compound growth' }, { value: 'term-deposit', label: 'Term deposits' }, { value: 'loan', label: 'Loan repayments' }, { value: 'super', label: 'Super projection' }]} />
       {tab === 'compound' && <Compound />}
+      {tab === 'term-deposit' && <TermDepositCalc />}
       {tab === 'loan' && <LoanCalc />}
       {tab === 'super' && <SuperCalc />}
     </Page>

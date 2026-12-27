@@ -2,6 +2,14 @@
 
 Releases are on the [GitHub releases page](https://github.com/BearyNatural/claude/releases) (tags `finance_app-v<version>-build<n>`, marked as pre-releases while Geranium is at 0.x).
 
+## 0.12.1 — 27 December 2026
+
+- **Compare term deposit offers.** A new *Term deposits* tab in Calculators shows what each offer would earn, next to leaving the money in savings, so it also shows when no offer beats your savings account. **Compare offers** on the Term deposits screen opens it too.
+  - Offers of different lengths are measured to the same day, and you choose what a shorter one does when it ends: go to savings, or be taken again.
+  - Each option shows its interest, the interest after tax and its return a year. It also shows the savings rate that would change which one comes out highest.
+  - The form opens filled in with your next deposit to mature (or an account's balance), your savings rate and your estimated tax rate. Money in a home loan offset account can be compared as well.
+  - You enter the rates from each bank's offer. Geranium doesn't look them up.
+
 ## 0.12.0 — 27 December 2026
 
 - **Break a savings goal into parts.** Add the things a target will pay for, each with a cost and, if you like, a date. Every part counts towards the one target, before and after you have paid for it. The goal shows when you could afford each part under all three returns, whether that is in time, and how much you would be short.
