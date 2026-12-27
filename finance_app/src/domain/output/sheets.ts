@@ -156,7 +156,7 @@ export function goalsSheet(rows: { name: string; targetCents: Cents; currentCent
         pct(r.increasePercent / 100), pct(r.conservative.ratePercent / 100), date(r.conservative.projectedDate), pct(r.optimistic.ratePercent / 100), date(r.optimistic.projectedDate), money(r.withdrawalsCents),
         r.yearlyIncomeCents === null ? null : money(r.yearlyIncomeCents), r.yearlyIncomeTodayCents === null ? null : money(r.yearlyIncomeTodayCents)];
     }),
-    notes: ['Projected dates assume the contributions, returns, yearly increases and planned withdrawals shown — not a guarantee.', 'Yearly income is a share of the target once it is reached, before tax.'],
+    notes: ['Projected dates assume the contributions, returns, yearly increases and planned withdrawals shown — not a guarantee.', 'Saved includes the parts of a goal already paid for.', 'Yearly income is a share of the savings a goal needs once it is reached, before tax.'],
   };
 }
 

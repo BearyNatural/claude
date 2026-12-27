@@ -17,7 +17,7 @@ const TRY_AGAIN = 'Something on this screen didn’t come through properly, so n
  */
 const LABEL: Record<string, string> = {
   name: 'name', description: 'description', payee: 'payee', institution: 'institution', bsb: 'BSB', number: 'account number', interestDestination: 'account the interest goes to',
-  amountCents: 'amount', date: 'date', startDate: 'start date', endDate: 'end date', targetDate: 'target date', maturityDate: 'maturity date', paymentDate: 'payment date', firstRepaymentDate: 'first repayment date',
+  amountCents: 'amount', date: 'date', startDate: 'start date', endDate: 'end date', targetDate: 'target date', maturityDate: 'maturity date', paymentDate: 'payment date', paidOn: 'day it was paid for', firstRepaymentDate: 'first repayment date',
   periodStart: 'start of the pay period', periodEnd: 'end of the pay period',
   employer: 'employer’s name', payDate: 'pay date', paygCents: 'tax withheld', grossCents: 'gross pay', netCents: 'net pay', deductionsCents: 'after-tax deductions',
   allowancesCents: 'allowances', employerSuperCents: 'employer super', salarySacrificeCents: 'salary sacrifice', taxableCents: 'taxable pay',
@@ -54,7 +54,7 @@ const PICK: Record<string, string> = {
 };
 
 /** Boxes that hold a date, going by their name. */
-const isDate = (key: string) => /(Date|Start|End)$|^(date|start|end|from|to|asOf|startingCashAsOf|anchor|today|nextDue|nextExpected|lastSeen)$/.test(key);
+const isDate = (key: string) => /(Date|Start|End)$|^(date|start|end|from|to|asOf|startingCashAsOf|anchor|today|paidOn|nextDue|nextExpected|lastSeen)$/.test(key);
 
 function valueAt(input: unknown, path: readonly PropertyKey[]): unknown {
   return path.reduce<unknown>((v, k) => (v && typeof v === 'object' ? (v as Record<PropertyKey, unknown>)[k] : undefined), input);

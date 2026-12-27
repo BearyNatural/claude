@@ -4,7 +4,7 @@ import { AppDatabase } from '@main/db/database';
 import { MIGRATIONS, SCHEMA_VERSION, migrate } from '@main/db/schema';
 import { addBalance, listAccounts, saveAccount, staleInvestmentBalances, updateSettings } from '@main/services/core';
 import { dataWarnings } from '@main/services/insights';
-import { buildAssumptions, compareSnapshots, listGoals, listSnapshots, plannedWithdrawals, saveGoal, saveSnapshot } from '@main/services/planning';
+import { buildAssumptions, compareSnapshots, listGoals, listSnapshots, payGoalPart, plannedWithdrawals, saveGoal, saveSnapshot } from '@main/services/planning';
 import { exportCsv } from '@main/services/output';
 import { runForecast } from '@domain/planning/forecast';
 import type { Goal } from '@domain/planning/goals';
@@ -142,5 +142,60 @@ describe('investment and super balances that are out of date', () => {
     updateSettings(ctx, { staleBalanceDays: 92 });
     expect(staleInvestmentBalances(ctx)).toEqual([]);
     expect(listAccounts(ctx).find((a) => a.id === shares)!.balance!.stale).toBe(false);
+  });
+});
+
+describe('goals made of parts', () => {
+  const parts = [{ id: 'land', name: ' Land ', amountCents: 150_000_00, date: '2027-06-01' }, { id: '', name: 'Shed', amountCents: 50_000_00 }];
+
+  it('saves the parts, checks they fit the target, and exports them', async () => {
+    const { ctx, saver } = await setUp();
+    const id = saveGoal(ctx, { ...GOAL, accountIds: [saver], parts });
+    const g = listGoals(ctx)[0];
+    expect(g.parts).toMatchObject([{ id: 'land', name: 'Land', date: '2027-06-01', paidOn: null }, { name: 'Shed', date: null }]);
+    expect(g.parts[1].id).toBeTruthy();
+    expect(g.outlook.restCents).toBe(300_000_00);
+    expect(() => saveGoal(ctx, { ...GOAL, id, targetCents: 190_000_00, parts })).toThrow(/add up to \$200,000\.00, which is \$10,000\.00 more than the target/);
+    expect(() => saveGoal(ctx, { ...GOAL, id, parts: [{ ...parts[0], name: ' ' }] })).toThrow(/Give each part/);
+    expect(exportCsv(ctx, 'goals', { start: '2026-01-01', end: '2026-12-24' })).toMatch(/Land 150000\.00 by 2027-06-01; Shed 50000\.00/);
+  });
+
+  it('takes a part out of the forecast on the day the goal expects to pay for it', async () => {
+    const { ctx, saver } = await setUp();
+    const id = saveGoal(ctx, { ...GOAL, annualRatePercent: 0, accountIds: [saver], contributionCents: 5_000_00, parts });
+    // $100,000 saved and $5,000 a month: the $150,000 is there ten months on, after its June date. The shed has no date, so stays.
+    expect(plannedWithdrawals(ctx).oneOffs).toEqual([{ id: `goal-${id}-part-land`, date: '2027-10-24', amountCents: -150_000_00, label: 'Land', fromInvestments: undefined, source: 'Part of your goal “Later”' }]);
+    // The same purchase planned in another goal for that account is one payment.
+    saveGoal(ctx, { ...GOAL, name: 'Land only', accountIds: [saver], oneOffs: [{ ...LAND, amountCents: -150_000_00 }] });
+    expect(plannedWithdrawals(ctx).oneOffs).toHaveLength(1);
+  });
+
+  it('keeps counting a part once it is paid for', async () => {
+    const { ctx, saver } = await setUp();
+    const id = saveGoal(ctx, { ...GOAL, accountIds: [saver], parts });
+    expect(payGoalPart(ctx, id, 'land', '2026-12-22', 155_000_00)).toEqual({ targetCents: 500_000_00, targetRaisedCents: 0 });
+    let g = listGoals(ctx)[0];
+    expect(g.projection).toMatchObject({ savedCents: 255_000_00, paidCents: 155_000_00 });
+    expect(g.awaitingBalance).toEqual(['Land']); // the balance of 20 December still has the money in it
+    expect(plannedWithdrawals(ctx).oneOffs).toEqual([]);
+    addBalance(ctx, saver, '2026-12-23', 5_000_00, 'manual', null);
+    g = listGoals(ctx)[0];
+    expect(g.awaitingBalance).toEqual([]);
+    expect(g.projection).toMatchObject({ savedCents: 160_000_00, remainingCents: 340_000_00 });
+    payGoalPart(ctx, id, 'land', null, 155_000_00);
+    expect(listGoals(ctx)[0].projection.savedCents).toBe(5_000_00);
+    expect(() => payGoalPart(ctx, id, 'land', '2027-01-01', 1)).toThrow(/up to today/);
+    expect(() => payGoalPart(ctx, id, 'gone', '2026-12-01', 1)).toThrow(/no longer exists/);
+  });
+
+  it('takes the payment off an amount entered by hand, and raises a target it no longer fits', async () => {
+    const { ctx } = await setUp();
+    const id = saveGoal(ctx, { ...GOAL, targetCents: 200_000_00, currentCents: 180_000_00, parts });
+    expect(payGoalPart(ctx, id, 'land', '2026-12-22', 160_000_00)).toEqual({ targetCents: 210_000_00, targetRaisedCents: 10_000_00 });
+    expect(listGoals(ctx)[0]).toMatchObject({ currentCents: 20_000_00, targetCents: 210_000_00, projection: { savedCents: 180_000_00 } });
+    payGoalPart(ctx, id, 'land', '2026-12-22', 150_000_00); // corrected
+    expect(listGoals(ctx)[0].currentCents).toBe(30_000_00);
+    payGoalPart(ctx, id, 'land', null, 150_000_00);
+    expect(listGoals(ctx)[0].currentCents).toBe(180_000_00);
   });
 });

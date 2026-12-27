@@ -111,8 +111,8 @@ export function Dashboard() {
           <ul className="list-plain">
             {goals.data.slice(0, 4).map((g) => (
               <li key={g.id} className="stack" style={{ gap: 4 }}>
-                <div className="row-between"><span>{g.name}</span><span className="small"><Money cents={g.currentCents} whole /> of <Money cents={g.targetCents} whole /></span></div>
-                <Meter value={g.currentCents} max={g.targetCents} label={`${g.name} progress`} />
+                <div className="row-between"><span>{g.name}</span><span className="small"><Money cents={g.projection.savedCents} whole /> of <Money cents={g.targetCents} whole /></span></div>
+                <Meter value={g.projection.savedCents} max={g.targetCents} label={`${g.name} progress`} />
                 <span className="muted small">{g.projection.projectedDate ? <>Projected around <DateText date={g.projection.projectedDate} /> (assumes contributions continue)</> : 'Not reached with the current contribution'}</span>
               </li>
             ))}

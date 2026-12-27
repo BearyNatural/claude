@@ -100,7 +100,9 @@ export function buildWorkbook(ctx: Ctx, opts: WorkbookOptions): Workbook {
   }
   if (want.has('Savings Goals')) {
     const goals = listGoals(ctx);
-    if (goals.length) sheets.push(goalsSheet(goals.map((g) => ({ name: g.name, targetCents: g.targetCents, currentCents: g.currentCents, targetDate: g.targetDate ?? null, contributionCents: g.contributionCents, frequency: FREQUENCY_LABEL[g.contributionFrequency], ratePercent: g.annualRatePercent, projectedDate: g.projection.projectedDate, increasePercent: g.contributionIncreasePercent ?? 0, conservative: goalCase(g, 'conservative'), optimistic: goalCase(g, 'optimistic'), withdrawalsCents: plannedOut(g), yearlyIncomeCents: goalCase(g, 'expected').yearlyIncome?.cents ?? null, yearlyIncomeTodayCents: goalCase(g, 'expected').yearlyIncome?.todayCents ?? null }))));
+    if (goals.length) sheets.push(goalsSheet(goals.map((g) => ({ name: g.name, targetCents: g.targetCents, currentCents: g.projection.savedCents, targetDate: g.targetDate ?? null, contributionCents: g.contributionCents, frequency: FREQUENCY_LABEL[g.contributionFrequency], ratePercent: g.annualRatePercent, projectedDate: g.projection.projectedDate, increasePercent: g.contributionIncreasePercent ?? 0, conservative: goalCase(g, 'conservative'), optimistic: goalCase(g, 'optimistic'), withdrawalsCents: plannedOut(g), yearlyIncomeCents: goalCase(g, 'expected').yearlyIncome?.cents ?? null, yearlyIncomeTodayCents: goalCase(g, 'expected').yearlyIncome?.todayCents ?? null }))));
+    const parts = goals.flatMap((g) => g.outlook.parts.map((p) => [g.name, p.name, money(p.amountCents), date(p.date ?? null), date(p.timing?.expected.affordableFrom ?? null), date(p.paidOn ?? null)] as Cell[]));
+    if (parts.length) sheets.push(simpleSheet('Goal Parts', [{ header: 'Goal', width: 24 }, { header: 'Part', width: 24 }, { header: 'Cost', format: 'currency' }, { header: 'Needed by', format: 'date' }, { header: 'Affordable from', format: 'date' }, { header: 'Paid for on', format: 'date' }], parts, ['Each part counts towards its goal’s target. “Affordable from” assumes the goal’s contributions and expected return — not a guarantee.']));
   }
   const loans = listLoans(ctx);
   if (want.has('Mortgage')) {
@@ -193,12 +195,13 @@ export function exportCsv(ctx: Ctx, kind: CsvExportKind, range: DateRange): stri
       return toCsv(['Income type', 'Total', 'Count'], s.income.map((i) => [i.incomeType === 'unclassified' ? 'Not classified' : INCOME_TYPE_LABEL[i.incomeType], i.totalCents / 100, i.count]));
     }
     case 'goals':
-      return toCsv(['Goal', 'Target', 'Saved', 'Target date', 'Contribution', 'Frequency', 'Assumed interest %', 'Projected date', 'Yearly contribution increase %', 'Conservative %', 'Conservative date', 'Optimistic %', 'Optimistic date', 'Planned withdrawals', 'Yearly income once reached', "Yearly income in today's dollars"],
+      return toCsv(['Goal', 'Target', 'Saved', 'Target date', 'Contribution', 'Frequency', 'Assumed interest %', 'Projected date', 'Yearly contribution increase %', 'Conservative %', 'Conservative date', 'Optimistic %', 'Optimistic date', 'Planned withdrawals', 'Yearly income once reached', "Yearly income in today's dollars", 'Parts'],
         listGoals(ctx).map((g) => {
           const [low, mid, high] = (['conservative', 'expected', 'optimistic'] as const).map((k) => goalCase(g, k));
           const dollars = (c?: number) => (c === undefined ? null : c / 100);
-          return [g.name, g.targetCents / 100, g.currentCents / 100, g.targetDate, g.contributionCents / 100, g.contributionFrequency, g.annualRatePercent, g.projection.projectedDate,
-            g.contributionIncreasePercent ?? 0, low.ratePercent, low.projectedDate, high.ratePercent, high.projectedDate, plannedOut(g) / 100, dollars(mid.yearlyIncome?.cents), dollars(mid.yearlyIncome?.todayCents)];
+          return [g.name, g.targetCents / 100, g.projection.savedCents / 100, g.targetDate, g.contributionCents / 100, g.contributionFrequency, g.annualRatePercent, g.projection.projectedDate,
+            g.contributionIncreasePercent ?? 0, low.ratePercent, low.projectedDate, high.ratePercent, high.projectedDate, plannedOut(g) / 100, dollars(mid.yearlyIncome?.cents), dollars(mid.yearlyIncome?.todayCents),
+            g.outlook.parts.map((p) => `${p.name} ${(p.amountCents / 100).toFixed(2)}${p.paidOn ? ` paid ${p.paidOn}` : p.date ? ` by ${p.date}` : ''}`).join('; ')];
         }));
     case 'forecast': {
       const r = runForecast(buildAssumptions(ctx, 24).assumptions);

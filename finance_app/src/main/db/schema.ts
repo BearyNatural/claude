@@ -234,6 +234,11 @@ ALTER TABLE goals ADD COLUMN target_in_todays_dollars INTEGER NOT NULL DEFAULT 0
 ALTER TABLE goals ADD COLUMN income_rate_percent REAL;
 `;
 
+/** Goals: the parts a target is made of (JSON, like the one-off amounts). Existing goals have none. */
+const V7 = `
+ALTER TABLE goals ADD COLUMN parts TEXT;
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, description: 'Initial schema', up: (db) => db.exec(V1) },
   { version: 2, description: 'Learning from your documents', up: (db) => db.exec(V2) },
@@ -241,6 +246,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 4, description: 'Recurring items follow their transactions; budgets remember their CPI increase and rounding', up: (db) => db.exec(V4) },
   { version: 5, description: 'Share trades imported from a broker', up: (db) => db.exec(V5) },
   { version: 6, description: 'Goal projections: range of returns, contribution increases, inflation and income', up: (db) => db.exec(V6) },
+  { version: 7, description: 'Goals made of parts', up: (db) => db.exec(V7) },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Goal, fillGoalFromAccounts, goalFieldsFromAccounts, goalIncomeRate, goalOutlook, goalRates, inflationFactor, projectGoal } from '@domain/planning/goals';
+import { Goal, fillGoalFromAccounts, goalFieldsFromAccounts, goalIncomeRate, goalOutlook, goalRates, inflationFactor, partsTotal, projectGoal } from '@domain/planning/goals';
 import { compoundGrowth } from '@domain/planning/compound';
 
 // Invented goals and figures.
@@ -151,5 +151,113 @@ describe("today's dollars and income", () => {
     expect(goalFieldsFromAccounts([fund, saver]).annualRatePercent).toBe(0);
     expect(goalFieldsFromAccounts([{ ...saver, interestRate: null }], 6).annualRatePercent).toBe(0);
     expect(fillGoalFromAccounts({ name: '', annualRatePercent: 0 }, [fund], [], 6)).toEqual({ name: 'Fund', annualRatePercent: 6 });
+  });
+});
+
+describe('parts of a goal', () => {
+  const plan = (g: Partial<Goal> = {}) => goal({
+    type: 'property', targetCents: 100_000_00, currentCents: 10_000_00, contributionCents: 1_000_00, annualRatePercent: 0,
+    parts: [{ id: 'fence', name: 'Fence', amountCents: 5_000_00 }, { id: 'land', name: 'Land', amountCents: 40_000_00, date: '2028-07-01' }, { id: 'shed', name: 'Shed', amountCents: 6_000_00, date: '2029-01-01' }], ...g,
+  });
+
+  it('count towards the target, unlike a withdrawal that is paid back', () => {
+    // $90,000 to go at $1,000 a month is 90 months, however much of it has been spent on the way.
+    expect(projectGoal(plan(), TODAY).projectedDate).toBe('2033-07-01');
+    expect(projectGoal(plan({ parts: [] }), TODAY).projectedDate).toBe('2033-07-01');
+    const paidBack = projectGoal(plan({ parts: [], oneOffs: [{ date: '2028-07-01', amountCents: -40_000_00 }] }), TODAY);
+    expect(paidBack.projectedDate).toBe('2036-11-01'); // 40 more months
+  });
+
+  it('are paid for on their date, and say when they could be', () => {
+    const o = goalOutlook(plan(), TODAY);
+    expect(o.parts.map((p) => p.id)).toEqual(['land', 'shed', 'fence']); // by date, then those without one
+    const at = (id: string) => o.parts.find((p) => p.id === id)!.timing!.expected;
+    // $40,000 is there after 30 payments: 1 July 2028. That leaves nothing, so the shed's $6,000 takes six more.
+    expect(at('land')).toEqual({ affordableFrom: '2028-07-01', paidFor: '2028-07-01', costCents: 40_000_00, shortByCents: 0 });
+    expect(at('shed')).toEqual({ affordableFrom: '2029-01-01', paidFor: '2029-01-01', costCents: 6_000_00, shortByCents: 0 });
+    // No date: the money stays in savings, and counts from when it is there.
+    expect(at('fence')).toMatchObject({ affordableFrom: '2029-06-01', paidFor: null });
+    expect(o.restCents).toBe(49_000_00);
+    // The total has no drop in it; what is left in savings does.
+    const total = o.cases[1].points; const left = o.leftPoints!;
+    expect(total.every((x, i) => i === 0 || x.balanceCents >= total[i - 1].balanceCents)).toBe(true);
+    expect(left.find((x) => x.date === '2028-07-01')!.balanceCents).toBe(0);
+    expect(left.find((x) => x.date === '2028-06-30')!.balanceCents).toBe(39_000_00);
+  });
+
+  it('wait until the savings cover them, in order, and say how much is missing', () => {
+    const o = goalOutlook(plan({ contributionCents: 500_00 }), TODAY);
+    const [land, shed] = o.parts.map((p) => p.timing!.expected);
+    expect(land).toMatchObject({ affordableFrom: '2031-01-01', paidFor: '2031-01-01', shortByCents: 15_000_00 });
+    expect(shed).toMatchObject({ paidFor: '2032-01-01', shortByCents: 18_000_00 }); // still waiting behind the land
+    // One that is affordable early is still paid for on its own date.
+    expect(goalOutlook(plan({ currentCents: 60_000_00 }), TODAY).parts[0].timing!.expected).toMatchObject({ affordableFrom: TODAY, paidFor: '2028-07-01' });
+    expect(goalOutlook(plan({ contributionCents: 0 }), TODAY).parts[0].timing!.expected).toMatchObject({ affordableFrom: null, paidFor: null, shortByCents: 30_000_00 });
+  });
+
+  it('give up the interest the money would have earned', () => {
+    const g = plan({ annualRatePercent: 6, currentCents: 45_000_00, contributionCents: 0, targetDate: '2030-07-01', parts: [{ id: 'land', name: 'Land', amountCents: 40_000_00, date: '2028-07-01' }] });
+    const o = goalOutlook(g, TODAY);
+    const growth = (cents: number, months: number) => cents * Math.pow(1.005, months);
+    near(o.cases[1].leftOnTargetDate!, growth(growth(45_000_00, 30) - 40_000_00, 24), 3);
+    near(o.cases[1].onTargetDate!.cents, o.cases[1].leftOnTargetDate! + 40_000_00);
+    near(o.partsGrowthLost!.cents, growth(40_000_00, 24) - 40_000_00, 3);
+    expect(o.partsGrowthLost!.date).toBe('2030-07-01');
+  });
+
+  it('work out one contribution that has everything ready on time', () => {
+    // The land needs $30,000 in 30 months; the whole goal, by 2040, much less a month.
+    const p = projectGoal(plan({ targetDate: '2040-01-01' }), TODAY);
+    expect(p).toMatchObject({ requiredContributionCents: 1_000_00, requiredForPart: { name: 'Land', date: '2028-07-01' } });
+    expect(p.explanation).toMatch(/every part ready on its date/);
+    // With the whole goal due soon after, that needs the most instead, and it counts the parts already bought.
+    const soon = projectGoal(plan({ targetDate: '2030-01-01' }), TODAY);
+    expect(soon).toMatchObject({ requiredContributionCents: 1_875_00, requiredForPart: null }); // $90,000 over 48 months
+    const withInterest = plan({ targetDate: '2034-06-30', annualRatePercent: 5, contributionIncreasePercent: 2.5 });
+    const need = projectGoal(withInterest, TODAY).requiredContributionCents!;
+    const check = (c: number) => {
+      const g = { ...withInterest, contributionCents: c };
+      return projectGoal(g, TODAY).reachesTargetByDate && goalOutlook(g, TODAY).parts.every((x) => !x.date || x.timing!.expected.affordableFrom! <= x.date);
+    };
+    expect(check(need)).toBe(true);
+    expect(check(need - 1)).toBe(false);
+  });
+
+  it('keep counting once paid for', () => {
+    const parts = [{ id: 'land', name: 'Land', amountCents: 40_000_00, date: '2025-12-01', paidOn: '2025-12-10' }, { id: 'shed', name: 'Shed', amountCents: 6_000_00 }];
+    const g = plan({ parts, currentCents: 4_000_00 });
+    const p = projectGoal(g, TODAY);
+    expect(p).toMatchObject({ savedCents: 44_000_00, paidCents: 40_000_00, remainingCents: 56_000_00, projectedDate: '2030-09-01' });
+    const o = goalOutlook(g, TODAY);
+    expect(o.parts.map((x) => [x.id, !!x.timing])).toEqual([['land', false], ['shed', true]]);
+    expect(o.cases[1].points[0].balanceCents).toBe(44_000_00);
+    expect(projectGoal(plan({ currentCents: 0, parts: [{ id: 'all', name: 'All', amountCents: 100_000_00, paidOn: '2025-12-10' }] }), TODAY)).toMatchObject({ remainingCents: 0, projectedDate: TODAY });
+  });
+
+  it('rise with inflation when the target is in today’s dollars', () => {
+    const g = plan({ targetInTodaysDollars: true, currentCents: 200_000_00, parts: [{ id: 'land', name: 'Land', amountCents: 40_000_00, date: '2028-01-01' }] });
+    const o = goalOutlook(g, TODAY, { inflationPercent: 3 });
+    near(o.parts[0].timing!.expected.costCents, 40_000_00 * Math.pow(1.03, 730 / 365.25), 2);
+    // Enough today, and the money sits at 0% interest: what is left still covers the rest at later prices for now.
+    expect(o.cases[1].projectedDate).toBe(TODAY);
+    // Without interest or inflation the two ways of counting are the same.
+    const plain = goalOutlook({ ...g, currentCents: 10_000_00 }, TODAY, { inflationPercent: 0 });
+    expect(plain.cases[1].projectedDate).toBe('2033-07-01');
+  });
+
+  it('take a date that has passed as today', () => {
+    const g = plan({ parts: [{ id: 'land', name: 'Land', amountCents: 12_000_00, date: '2025-06-01' }] });
+    expect(goalOutlook(g, TODAY).parts[0].timing!.expected).toMatchObject({ affordableFrom: '2026-03-01', paidFor: '2026-03-01', shortByCents: 2_000_00 });
+    expect(goalOutlook({ ...g, currentCents: 12_000_00 }, TODAY).parts[0].timing!.expected).toMatchObject({ paidFor: TODAY });
+  });
+
+  it('take yearly income from the savings the goal needs at the end', () => {
+    const o = goalOutlook(plan({ incomeRatePercent: 4 }), TODAY);
+    expect(o.cases[1]).toMatchObject({ target: { cents: 100_000_00 }, yearlyIncome: { cents: 2_160_00 } }); // 4% of $54,000
+  });
+
+  it('must fit in the target', () => {
+    expect(partsTotal(plan())).toEqual({ partsCents: 51_000_00, restCents: 49_000_00, overCents: 0 });
+    expect(partsTotal(plan({ targetCents: 50_000_00 }))).toMatchObject({ restCents: 0, overCents: 1_000_00 });
   });
 });

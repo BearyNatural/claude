@@ -315,7 +315,8 @@ export function seedDemo(ctx: Ctx): void {
 
     saveGoal(ctx, { id: '', name: 'Emergency fund', type: 'emergency-fund', targetCents: 2000000, currentCents: 0, targetDate: null, contributionCents: 65000, contributionFrequency: 'monthly', annualRatePercent: 4.5, accountIds: [saver] });
     saveGoal(ctx, { id: '', name: 'Japan holiday', type: 'holiday', targetCents: 800000, currentCents: 180000, targetDate: '2027-09-01', contributionCents: 30000, contributionFrequency: 'monthly', annualRatePercent: 4.5 });
-    saveGoal(ctx, { id: '', name: 'Kitchen renovation', type: 'renovation', targetCents: 3000000, currentCents: 450000, targetDate: '2028-06-30', contributionCents: 50000, contributionFrequency: 'fortnightly', annualRatePercent: 0 });
+    saveGoal(ctx, { id: '', name: 'Kitchen renovation', type: 'renovation', targetCents: 3000000, currentCents: 450000, targetDate: '2028-06-30', contributionCents: 50000, contributionFrequency: 'fortnightly', annualRatePercent: 0,
+      parts: [{ id: 'plans', name: 'Plans and permits', amountCents: 350000, date: '2027-03-31' }, { id: 'cabinets', name: 'Cabinets and benchtops', amountCents: 1600000, date: '2028-03-31' }, { id: 'appliances', name: 'Appliances', amountCents: 600000 }] });
     saveGoal(ctx, { id: '', name: 'Retirement savings', type: 'retirement', targetCents: 25000000, currentCents: 0, targetDate: '2037-07-01', contributionCents: 150000, contributionFrequency: 'monthly', contributionIncreasePercent: 2.5, annualRatePercent: 6,
       targetInTodaysDollars: true, accountIds: [broker], oneOffs: [{ date: '2031-03-01', amountCents: -3500000, label: 'Caravan', fromInvestments: true }] });
 
